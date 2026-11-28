@@ -517,9 +517,9 @@ ricetta (qui NON si tocca, al massimo la si apre).
   la facoltativa riga per riga resta manuale). **RIFIN 51**: anche la
   DENSITÀ è
   suggerita per nome (latte 1,03, panna 1,00, olio 0,92, miele 1,40,
-  alcool 0,79, succo di arancia 1,045, succo di limone 1,03, latte di
-  mandorla 1,03, ...: il backend guarda le parole del nome, vince la più
-  lunga; endpoint `GET /api/anagrafiche/densita-suggerita?nome=`, il
+  alcool 0,79, jamaica bianco 0,948, succo di arancia 1,045, succo di
+  limone 1,03, latte di mandorla 1,03, ...: il backend guarda le parole
+  del nome, vince la più lunga; endpoint `GET /api/anagrafiche/densita-suggerita?nome=`, il
   campo resta libero e modificabile: la densità è dell'utente, non del
   catalogo) e la si ritrova anche nella scheda ingrediente.
   **RIFIN 53**: il collegamento è ancora più cortese: se alla creazione la

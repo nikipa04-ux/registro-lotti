@@ -90,6 +90,7 @@ DENSITA_TIPICHE = [
     ("glucosio", 1.35),
     ("alchermes", 0.95),
     ("liquore", 0.95),
+    ("jamaica bianco", 0.948),   # alcolico da pasticceria (zuppa inglese)
     ("marsala", 1.02),
     ("grappa", 0.85),
     ("alcool", 0.79),

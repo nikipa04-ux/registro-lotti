@@ -81,6 +81,14 @@ def test_densita_suggerita_per_nome(conn):
     assert densita_suggerita(conn, "") is None
 
 
+def test_jamaica_bianco_in_catalogo(conn):
+    # RIFIN 60: alcolico richiesto da Nicolas, 0,948 g/ml; la parola
+    # intera vince sul generico "liquore" (0,95) perché più lunga
+    assert densita_suggerita(conn, "Jamaica bianco") == ("jamaica bianco", 0.948)
+    assert densita_suggerita(conn, "Rum Jamaica bianco bottiglia 1 lt") == ("jamaica bianco", 0.948)
+    assert densita_suggerita(conn, "Liquore al limone") == ("liquore", 0.95)
+
+
 def test_densita_suggerita_la_parola_piu_lunga_vince(conn):
     # "latte condensato" (1,30) batte "latte" (1,03)
     assert densita_suggerita(conn, "LATTE CONDENSATO zuccherato") == ("latte condensato", 1.30)
