@@ -243,6 +243,12 @@ th.num, td.num { text-align: right; }
 .riga.aggiunta { border: 1px dashed var(--amber); background: var(--amber-bg);
   border-radius: 8px; padding: 10px; margin-top: 8px; }
 .riga-testa { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+/* RIFIN 62: nella riga di ricetta il ✕ di eliminazione sta nel
+   gruppo riga-coda, in fondo alla riga (a destra). RIFIN 63: la casella
+   "semilaborato" non si spunta più dall'editor (vive in
+   anagrafica); le righe già facoltative mostrano solo il
+   badge ambra accanto al bottone. */
+.riga-coda { margin-left: auto; display: flex; align-items: center; gap: 6px; }
 .qta-input { width: 76px; padding: 6px 8px; font-size: 14px; text-align: right;
   border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); }
 .qta-input:focus { outline: 2px solid var(--brand); border-color: var(--brand); }

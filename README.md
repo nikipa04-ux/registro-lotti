@@ -392,9 +392,12 @@ la ricetta ora si crea e si corregge dall'interfaccia.
   badge, resa, numero ingredienti, presenza del procedimento), riga
   cliccabile → dettaglio con righe complete (con badge famiglia
   dell'ingrediente), resa, sigla del lotto e procedimento
-- **RIFIN 56, semilavorati facoltativi**: nella modale ogni riga ha la
-  casella "semilavorato": la riga diventa FACOLTATIVA (crema al pistacchio
-  delle brioches, che hanno UNA ricetta e il semilavorato che varia). Nel
+- **RIFIN 56/63, semilavorati facoltativi**: una riga della ricetta può
+  essere FACOLTATIVA (crema al pistacchio delle brioches, che hanno UNA
+  ricetta e il semilavorato che varia). RIFIN 63: la casella NON si spunta
+  più dall'editor di ricetta (il semilavorato si dichiara in ANAGRAFICA,
+  RIFIN 58); le righe già facoltative RESTANO tali e si vedono dal badge
+  ambra di sola lettura. Dal
   dettaglio e nel form produzione porta il badge "semilavorato": alla
   produzione lo usi o lo escludi col ✕ come tutte le altre righe, ma senza
   marcare il verbale «ricetta modificata»; nel libro ricette PDF compare

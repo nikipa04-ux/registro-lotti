@@ -2344,10 +2344,16 @@ function renderRigheRicette() {
       '" data-rqta="' + i + '" class="qta-input" placeholder="q.tà">' +
       // RIFIN 56: la casella semilavorato: riga facoltativa, si usa solo
       // nelle produzioni che la prevedono (brioche base + ripieno che varia)
-      '<label class="muted" style="white-space:nowrap" title="Semilavorato facoltativo: si consuma solo nelle produzioni che lo usano">' +
-      '<input type="checkbox" data-rfar="' + i + '"' + (r.far ? " checked" : "") +
-      "> semilavorato</label>" +
+      // RIFIN 62: il ✕ di eliminazione sta nel gruppo compatto
+      // (riga-coda) in fondo a DESTRA della riga.
+      // RIFIN 63: la casella NON si spunta più dall'editor: il
+      // semilavorato vive in ANAGRAFICA (RIFIN 58) e qui non si tagga
+      // niente. Le righe già facoltative RESTANO tali, visibili
+      // dal badge ambra (solo lettura: r.far resta in RIGHE_R e si risalva)
+      '<div class="riga-coda">' +
+      (r.far ? '<span class="badge b-amber" title="Riga facoltativa: si consuma solo nelle produzioni che la usano">semilavorato</span>' : "") +
       '<button class="btn sec mini rosso" data-rdel="' + i + '" title="Rimuovi riga">✕</button>' +
+      '</div>' +   // RIFIN 62: chiusura riga-coda
       "</div></div>";
   });
   cont.innerHTML = html;
@@ -2371,10 +2377,6 @@ function renderRigheRicette() {
       // la salva il backend, che converte di nuovo come qui (um.py)
       const f = r.umSel && r.umSel !== r.um ? fattoreRiga(r.umSel, r.um, r.densita) || 1 : 1;
       r.qta = (Number(inp.value) || 0) * f;
-    }));
-  cont.querySelectorAll("[data-rfar]").forEach(chk =>
-    chk.addEventListener("change", () => {
-      RIGHE_R[Number(chk.dataset.rfar)].far = chk.checked;   // RIFIN 56
     }));
   cont.querySelectorAll("[data-rum]").forEach(sel =>
     sel.addEventListener("change", () => {
