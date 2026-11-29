@@ -147,6 +147,8 @@ La sezione con cui si registra tutto ciò che entra:
   marca, lotto o fornitore) + select fornitore + select ingrediente +
   finestra di scadenza (≤3 giorni / ≤7 giorni / scaduti) + contatore
   "N di M arrivi"
+- **⬇ Excel** (RIFIN 61): esporta la tabella CON i filtri attivi
+  (vedi "Esportazione Excel")
 - **Tabella** come la demo: prodotto, marca in badge (del lotto, con default
   dall'anagrafica), lotto, fornitore, arrivo, scadenza colorata, quantità,
   prezzo unitario, totale e totale+IVA (CALCOLATI dal server)
@@ -194,6 +196,8 @@ separati (`app/logic/magazzino.py`).
 - **Selettore finestra**: default **7 giorni**, con 3 / 30 / tutte; il
   filtro "Scaduti" mostra SOLO i lotti già scaduti ma ancora in casa
   (vanno buttati, non nascosti tra chi scade domani)
+- **⬇ Excel** (RIFIN 61): esporta la tabella con la finestra attiva
+  (vedi "Esportazione Excel")
 - **🛒 Ingredienti in scadenza**: lotti in ingresso con giacenza, con
   marca (del lotto o dell'anagrafica), fornitore, quantità in casa e
   badge colore: rosso ≤ 3 giorni, ambra ≤ 7, "scaduto" grigio
@@ -211,6 +215,8 @@ Il magazzino NON si scrive: si LEGGE. Le giacenze sono arrivi meno
 consumi (il verbale delle produzioni scarica i lotti) e qui non si
 inserisce nulla a mano: due card, entrambe calcolate dalle
 registrazioni vere (`app/logic/magazzino.py`).
+- **⬇ Excel** (RIFIN 61): esporta la giacenza corrente
+  (vedi "Esportazione Excel")
 
 - **🛒 Da ordinare**: gli ingredienti la cui COPERTURA (giacenza /
   consumo medio del giorno) scende sotto i **7 giorni**; primo in
@@ -258,6 +264,8 @@ registrazioni vere (`app/logic/magazzino.py`).
 La sezione in cui nascono i lotti interni (semilavorati e dolci finiti).
 La produzione è SLAVE della ricetta MASTER: la proposta parte dalle righe
 della ricetta, l'operatore al massimo corregge.
+- **⬇ Excel** (RIFIN 61): esporta la tabella con la ricerca attiva
+  (vedi "Esportazione Excel")
 
 - **Ricetta modificata**: se il verbale usa un insieme di ingredienti DIVERSO
   dalla ricetta master (uno aggiunto o una riga obbligatoria esclusa; le
@@ -377,6 +385,8 @@ rivalida comunque giacenze e quantità al salvataggio.
 Il MASTER delle produzioni, anticipato rispetto alla tabella di marcia per
 colmare il buco "prodotto senza ricetta": senza ricetta non si produce, e
 la ricetta ora si crea e si corregge dall'interfaccia.
+- **⬇ Excel** (RIFIN 61): esporta la lista con la ricerca attiva
+  (vedi "Esportazione Excel")
 
 - **Lista**: ricerca per prodotto + contatore (prodotto + famiglia in
   badge, resa, numero ingredienti, presenza del procedimento), riga
@@ -456,6 +466,9 @@ La casa dei dati che nascono una volta sola (regola di design: i dati si
 chiedono dove nascono, non dove si usano): conservazione e denominazione
 legale con l'ingrediente, contatti con il fornitore, famiglia con la
 ricetta (qui NON si tocca, al massimo la si apre).
+- **⬇ Excel** (RIFIN 61): bottone dedicato in ogni card (ingredienti,
+  prodotti, fornitori) che esporta la lista con la ricerca attiva, e per
+  i prodotti anche il filtro famiglia (vedi "Esportazione Excel")
 
 - **Quattro card impilate**, ognuna con contatore, ricerca dedicata e
   lista scrollabile internamente:
@@ -568,6 +581,27 @@ ricetta (qui NON si tocca, al massimo la si apre).
   `/prodotti/{id}`, `/fornitori/{id}`, PUT prodotti/fornitori/famiglie
   (rinomina), DELETE prodotti/fornitori, POST `/ingredienti` (dal modulo,
   con denominazione obbligatoria).
+
+### Esportazione Excel (RIFIN 61)
+
+Ogni sezione ha un bottone **⬇ Excel** che scarica la tabella come file
+`.xlsx` VERO, apribile in Excel/LibreOffice, senza installare nulla:
+il server lo genera da solo (zip + XML, zero dipendenze extra:
+`app/logic/xlsx.py`).
+
+- **La tabella come la vedi**: l'export riprende i filtri ATTIVI della
+  sezione (ricerca, fornitore, ingrediente, finestra di scadenza,
+  famiglia…), quindi scarichi esattamente quello che hai davanti
+- **Nome file con la data**: `arrivi-2026-11-29.xlsx` e via dicendo
+- **Tipi rispettati**: i numeri restano numeri (si possono fare somme),
+  il testo resta testo (nessuna data trasformata in numero di giorni),
+  le intestazioni sono in grassetto, le colonne già dimensionate
+- Tabelle esportabili: Arrivi, Scadenze, Magazzino, Produzioni,
+  Ricette, Ingredienti, Prodotti, Fornitori (le tre anagrafiche con il
+  loro bottone dedicato in card)
+- Endpoint: GET `/api/esporta/arrivi|scadenze|magazzino|produzioni|`
+  `ricette|ingredienti|prodotti|fornitori` (stessi parametri di filtro
+  delle rispettive liste)
 
 ### Produttore
 

@@ -15,6 +15,7 @@ from .api import (
     anagrafiche,
     arrivi,
     dashboard,
+    esporta,
     impostazioni,
     magazzino,
     produzioni,
@@ -35,6 +36,7 @@ app.include_router(ricette.router)
 app.include_router(impostazioni.router)
 app.include_router(magazzino.router)
 app.include_router(dashboard.router)
+app.include_router(esporta.router)   # RIFIN 61: tabelle in Excel
 
 
 @app.on_event("startup")

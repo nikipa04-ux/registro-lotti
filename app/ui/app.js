@@ -3787,6 +3787,48 @@ $("backup-scarica").addEventListener("click", () => {
   setTimeout(() => { b.textContent = testo; }, 4000);
 });
 
+// RIFIN 61: esportazione Excel. Regola: "la tabella come la vedi" —
+// l'export riprende i filtri ATTIVI della sezione, così scarichi sempre
+// quello che hai davanti. window.location.href sul GET del server fa
+// scaricare il file al browser senza lasciare la pagina.
+function esportaExcel(url) {
+  window.location.href = url;
+}
+$("exp-arrivi").addEventListener("click", () => {
+  esportaExcel(
+    "/api/esporta/arrivi?testo=" + encodeURIComponent($("cerca-arrivi").value.trim()) +
+    "&fornitore_id=" + $("fil-fornitore").value +
+    "&prodotto_id=" + $("fil-ingrediente").value +
+    "&finestra=" + $("fil-scadenza").value);
+});
+$("exp-scadenze").addEventListener("click", () => {
+  esportaExcel("/api/esporta/scadenze?finestra=" + $("scad-finestra").value);
+});
+$("exp-magazzino").addEventListener("click", () => {
+  esportaExcel("/api/esporta/magazzino");
+});
+$("exp-produzioni").addEventListener("click", () => {
+  esportaExcel("/api/esporta/produzioni?testo=" +
+    encodeURIComponent($("cerca-produzioni").value.trim()));
+});
+$("exp-ricette").addEventListener("click", () => {
+  esportaExcel("/api/esporta/ricette?testo=" +
+    encodeURIComponent($("cerca-ricette").value.trim()));
+});
+$("exp-anag-ing").addEventListener("click", () => {
+  esportaExcel("/api/esporta/ingredienti?testo=" +
+    encodeURIComponent($("cerca-anag-ing").value.trim()));
+});
+$("exp-anag-pro").addEventListener("click", () => {
+  esportaExcel("/api/esporta/prodotti?testo=" +
+    encodeURIComponent($("cerca-anag-pro").value.trim()) +
+    "&famiglia_id=" + (ANAG_FAM_FILTRO ? ANAG_FAM_FILTRO.id : 0));
+});
+$("exp-anag-for").addEventListener("click", () => {
+  esportaExcel("/api/esporta/fornitori?testo=" +
+    encodeURIComponent($("cerca-anag-for").value.trim()));
+});
+
 function aggiornaAnteprimaProduttore() {
   const ragione = $("prod-ragione").value.trim();
   const indirizzo = $("prod-indirizzo").value.trim();

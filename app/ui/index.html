@@ -58,6 +58,7 @@
                placeholder="Cerca prodotto o lotto interno…">
         <span id="contatore-produzioni" class="muted"></span>
         <button class="btn" id="btn-nuova-produzione">+ Nuova produzione</button>
+        <button class="btn sec" id="exp-produzioni" title="Esporta la tabella dei lotti interni in Excel">⬇ Excel</button>
       </div>
 
       <div class="card">
@@ -83,6 +84,7 @@
         <span id="contatore-ricette" class="muted"></span>
         <button class="btn" id="btn-nuova-ricetta">+ Nuova ricetta</button>
         <button class="btn sec" id="btn-libro-ricette" title="Tutte le ricette con ingredienti e allergeni, da stampare">🖨 PDF libro ricette</button>
+        <button class="btn sec" id="exp-ricette" title="Esporta la tabella delle ricette in Excel">⬇ Excel</button>
       </div>
 
       <div class="card">
@@ -108,6 +110,7 @@
           <div class="azioni-gruppo">
             <button class="btn sec" id="anag-dens-btn">💧 Densità tipiche</button>
             <button class="btn sec" id="anag-nuovo-ing">+ Nuovo</button>
+            <button class="btn sec" id="exp-anag-ing" title="Esporta la lista ingredienti in Excel">⬇ Excel</button>
           </div></div>
         <input class="anag-cerca" id="cerca-anag-ing" type="search" placeholder="Cerca ingrediente (nome o marca)…" autocomplete="off">
         <div class="scroll-list anag-alta" id="tabella-anag-ing"><div class="loading">carico i dati…</div></div>
@@ -115,7 +118,10 @@
 
       <div class="card">
         <div class="card-head"><h2>🥣 Prodotti <span class="badge b-gray" id="anag-conta-pro"></span></h2>
-          <button class="btn sec" id="anag-nuovo-pro">+ Nuovo</button></div>
+          <div class="azioni-gruppo">
+            <button class="btn sec" id="anag-nuovo-pro">+ Nuovo</button>
+            <button class="btn sec" id="exp-anag-pro" title="Esporta la lista prodotti in Excel">⬇ Excel</button>
+          </div></div>
         <div id="anag-filtro-fam" hidden></div>
         <input class="anag-cerca" id="cerca-anag-pro" type="search" placeholder="Cerca prodotto…" autocomplete="off">
         <div class="scroll-list anag-alta" id="tabella-anag-pro"><div class="loading">carico i dati…</div></div>
@@ -125,7 +131,10 @@
 
       <div class="card">
         <div class="card-head"><h2>🚚 Fornitori <span class="badge b-gray" id="anag-conta-for"></span></h2>
-          <button class="btn sec" id="anag-nuovo-for">+ Nuovo</button></div>
+          <div class="azioni-gruppo">
+            <button class="btn sec" id="anag-nuovo-for">+ Nuovo</button>
+            <button class="btn sec" id="exp-anag-for" title="Esporta la lista fornitori in Excel">⬇ Excel</button>
+          </div></div>
         <input class="anag-cerca" id="cerca-anag-for" type="search" placeholder="Cerca fornitore…" autocomplete="off">
         <div class="scroll-list anag-bassa" id="tabella-anag-for"><div class="loading">carico i dati…</div></div>
       </div>
@@ -182,6 +191,7 @@
         </select>
         <span id="contatore-arrivi" class="muted"></span>
         <button class="btn" id="btn-nuovo-arrivo">+ Nuovo arrivo</button>
+        <button class="btn sec" id="exp-arrivi" title="Esporta la tabella filtrata dei lotti in ingresso in Excel">⬇ Excel</button>
       </div>
 
       <div class="card card-larga">
@@ -212,6 +222,7 @@
           <option value="scad">Scaduti</option>
         </select>
         <span id="contatore-scad" class="muted"></span>
+        <button class="btn sec" id="exp-scadenze" title="Esporta la tabella delle scadenze in Excel">⬇ Excel</button>
       </div>
 
       <div class="card card-larga">
@@ -238,6 +249,7 @@
 
       <div class="toolbar">
         <div class="chip-filtri" id="mag-chips"></div>
+        <button class="btn sec" id="exp-magazzino" title="Esporta la giacenza del magazzino in Excel">⬇ Excel</button>
       </div>
 
       <div class="card card-larga">
