@@ -165,6 +165,7 @@ class NuovoIngrediente(BaseModel):
     denominazione_legale: str | None = None
     densita: float | None = None   # g/ml (RIFIN 51): ponte peso<->volume
     semilavorato: bool = False   # RIFIN 58: solo dichiarativo, badge anagrafica
+    non_tracciato: bool = False   # RIFIN 65: si consuma senza lotto
     note: str | None = None
     allergeni: list[int] = []
 
@@ -191,6 +192,7 @@ class SalvaProdotto(BaseModel):
     denominazione_legale: str | None = None
     densita: float | None = None   # g/ml (RIFIN 51): ponte peso<->volume
     semilavorato: bool = False   # RIFIN 58: solo dichiarativo, badge anagrafica
+    non_tracciato: bool = False   # RIFIN 65: si consuma senza lotto
     note: str | None = None
     allergeni: list[int] | None = None
 

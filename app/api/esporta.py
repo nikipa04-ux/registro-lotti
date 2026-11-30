@@ -137,12 +137,15 @@ def esporta_ingredienti(testo: str = ""):
     return _risposta(
         "ingredienti", "Ingredienti",
         ["Nome", "Denominazione legale", "Marca", "Conservazione", "U.m.",
-         "Sigla", "Semilavorato", "Densità g/ml", "Allergeni", "Arrivi"],
+         "Sigla", "Semilavorato", "Non tracciato", "Densità g/ml",
+         "Allergeni", "Arrivi"],
         [[r["nome"], r["denominazione_legale"], r["marca"], r["conservazione"],
-          r["unita_misura"], r["sigla"], bool(r["semilavorato"]), r["densita"],
+          r["unita_misura"], r["sigla"], bool(r["semilavorato"]),
+          bool(r["non_tracciato"]),   # RIFIN 65
+          r["densita"],
           ", ".join(a["nome"] for a in r["allergeni"]), r["n_arrivi"]]
          for r in righe],
-        [24, 34, 14, 13, 6, 8, 11, 10, 24, 7],
+        [24, 34, 14, 13, 6, 8, 11, 12, 10, 24, 7],
     )
 
 

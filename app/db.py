@@ -42,6 +42,7 @@ def inizializza(db_path=None):
     conn = connessione(percorso)
     with open(SCHEMA, encoding="utf-8") as f:
         conn.executescript(f.read())
+    _migra_consumi(conn)
     garantisci_colonna(conn, "lotti_interni", "ricetta_modificata",
                        "INTEGER NOT NULL DEFAULT 0")
     garantisci_colonna(conn, "lotti_interni", "um_prodotta", "TEXT")
@@ -49,14 +50,46 @@ def inizializza(db_path=None):
     garantisci_colonna(conn, "lotti_ingresso", "residua_pre_azzeramento", "REAL")
     garantisci_colonna(conn, "lotti_ingresso", "nota", "TEXT")
     garantisci_colonna(conn, "prodotti", "densita", "REAL")
-    garantisci_colonna(conn, "prodotti", "semilavorato",
+    garantisci_colonna(conn, "prodotti", "semilaborato",
                        "INTEGER NOT NULL DEFAULT 0")   # RIFIN 58: ingrediente semilavorato
+    garantisci_colonna(conn, "prodotti", "non_tracciato",
+                       "INTEGER NOT NULL DEFAULT 0")   # RIFIN 65: si consuma senza lotto
     garantisci_colonna(conn, "ricette_righe", "um_scritta", "TEXT")
     garantisci_colonna(conn, "ricette_righe", "facoltativa",
                        "INTEGER NOT NULL DEFAULT 0")   # RIFIN 56: righe semilavorato facoltative
     popola_unita_misura(conn)
     conn.commit()
     return conn
+
+
+def _migra_consumi(conn):
+    """RIFIN 65: la tabella consumi di un DB già in uso nasceva con il
+    CHECK (origine IN ('ingresso','interno')) e lotto_origine_id NOT NULL:
+    SQLite non può allargare un CHECK, quindi la tabella si RICREA e le
+    righe esistenti si copiano una per una (l'origine 'non_tracciato' e
+    la colonna prodotto_id servono ai consumi senza lotto: sale, acqua).
+    Idempotente: se prodotto_id c'è già, non fa nulla.
+    """
+    colonne = [r["name"] for r in conn.execute("PRAGMA table_info(consumi)")]
+    if not colonne or "prodotto_id" in colonne:
+        return
+    conn.executescript("""
+        CREATE TABLE consumi_rif65 (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            lotto_interno_id INTEGER NOT NULL REFERENCES lotti_interni(id),
+            origine TEXT NOT NULL CHECK (origine IN ('ingresso', 'interno', 'non_tracciato')),
+            lotto_origine_id INTEGER,
+            prodotto_id INTEGER REFERENCES prodotti(id),
+            quantita_usata REAL,
+            UNIQUE (lotto_interno_id, origine, lotto_origine_id)
+        );
+        INSERT INTO consumi_rif65 (id, lotto_interno_id, origine,
+                                   lotto_origine_id, quantita_usata)
+            SELECT id, lotto_interno_id, origine, lotto_origine_id,
+                   quantita_usata FROM consumi;
+        DROP TABLE consumi;
+        ALTER TABLE consumi_rif65 RENAME TO consumi;
+    """)
 
 
 def popola_unita_misura(conn):

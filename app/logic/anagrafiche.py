@@ -394,11 +394,12 @@ def crea_ingrediente(conn, dati, da_anagrafica=False):
         conn.execute(
             "UPDATE prodotti SET nome = ?, conservazione = ?, unita_misura = ?, "
             "sigla = ?, marca = ?, denominazione_legale = ?, densita = ?, "
-            "semilavorato = ?, note = ? WHERE id = ?",
+            "semilavorato = ?, non_tracciato = ?, note = ? WHERE id = ?",
             (nome, conservazione, um,
              (dati.get("sigla") or "").strip().upper() or None,
              (dati.get("marca") or "").strip() or None,
              denominazione, densita, 1 if dati.get("semilavorato") else 0,
+             1 if dati.get("non_tracciato") else 0,   # RIFIN 65
              (dati.get("note") or "").strip() or None, pid),
         )
     elif gia:
@@ -413,12 +414,14 @@ def crea_ingrediente(conn, dati, da_anagrafica=False):
     else:
         cur = conn.execute(
             "INSERT INTO prodotti (nome, famiglia_id, conservazione, unita_misura, "
-            "sigla, marca, denominazione_legale, densita, semilavorato, note) "
-            "VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "sigla, marca, denominazione_legale, densita, semilavorato, "
+            "non_tracciato, note) "
+            "VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (nome, conservazione, um,
              (dati.get("sigla") or "").strip().upper() or None,
              (dati.get("marca") or "").strip() or None,
              denominazione, densita, 1 if dati.get("semilavorato") else 0,
+             1 if dati.get("non_tracciato") else 0,   # RIFIN 65
              (dati.get("note") or "").strip() or None),
         )
         pid = cur.lastrowid
@@ -463,9 +466,11 @@ def salva_prodotto(conn, dati):
         conn.execute(
             "UPDATE prodotti SET nome = ?, conservazione = ?, unita_misura = ?, "
             "sigla = ?, marca = ?, denominazione_legale = ?, densita = ?, "
-            "semilavorato = ?, note = ? WHERE id = ?",
+            "semilavorato = ?, non_tracciato = ?, note = ? WHERE id = ?",
             (nome, conservazione, um, sigla, marca, denominazione, densita,
-             1 if dati.get("semilavorato") else 0, note, pid),
+             1 if dati.get("semilavorato") else 0,
+             1 if dati.get("non_tracciato") else 0,   # RIFIN 65
+             note, pid),
         )
         conn.execute(
             "DELETE FROM prodotti_allergeni WHERE prodotto_id = ?", (pid,)

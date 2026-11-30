@@ -136,7 +136,7 @@ def dettaglio_produzione(lotto_id: int):
 
         # INDIETRO: da dove viene (il verbale)
         deriva = conn.execute(
-            "SELECT c.origine, c.lotto_origine_id, c.quantita_usata "
+            "SELECT c.origine, c.lotto_origine_id, c.prodotto_id, c.quantita_usata "
             "FROM consumi c WHERE c.lotto_interno_id = ?",
             (lotto_id,),
         ).fetchall()
@@ -151,6 +151,16 @@ def dettaglio_produzione(lotto_id: int):
                     (c["lotto_origine_id"],),
                 ).fetchone()
                 tipo = "arrivo"
+            elif c["origine"] == "non_tracciato":
+                # RIFIN 65: consumato senza lotto (sale, acqua): non c'è
+                # un codice lotto, c'è l'ingrediente e quanto se n'è usato
+                src = conn.execute(
+                    "SELECT NULL AS codice_lotto, p.nome AS ingrediente, "
+                    "p.unita_misura AS um, NULL AS fornitore "
+                    "FROM prodotti p WHERE p.id = ?",
+                    (c["prodotto_id"],),
+                ).fetchone()
+                tipo = "non tracciato"
             else:
                 src = conn.execute(
                     "SELECT li.codice_lotto, p.nome AS ingrediente, p.unita_misura AS um, "
@@ -183,8 +193,9 @@ def dettaglio_produzione(lotto_id: int):
 
 
 class Consumo(BaseModel):
-    origine: str          # 'ingresso' | 'interno'
-    lotto_origine_id: int
+    origine: str          # 'ingresso' | 'interno' | 'non_tracciato' (RIFIN 65)
+    lotto_origine_id: int | None = None   # NULL se non_tracciato
+    prodotto_id: int | None = None         # l'ingrediente, SOLO se non_tracciato
     quantita_usata: float
 
 

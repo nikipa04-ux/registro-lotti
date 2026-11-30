@@ -1163,7 +1163,9 @@ async function apriDettaglioProduzione(id) {
     const deriva = dati.deriva_da.map(d =>
       "<div class='det-riga'><span>" + esc(d.ingrediente) +
       (d.fornitore ? " · " + esc(d.fornitore) : "") + "</span>" +
-      "<span><span class='mono'>" + esc(d.codice_lotto) + "</span> · " +
+      "<span>" +
+      // RIFIN 65: il consumo non tracciato non ha codice lotto
+      (d.codice_lotto ? "<span class='mono'>" + esc(d.codice_lotto) + "</span> · " : "") +
       fmt(d.quantita_usata) + " " + esc(d.um || "") +
       " <span class='muted'>(" + esc(d.origine) + ")</span></span></div>").join("") ||
       "<p class='muted'>nessuna origine</p>";
@@ -1611,6 +1613,22 @@ function renderRighe() {
         '<button class="btn sec mini" data-ripristina="' + i + '">↩ ripristina</button></div>';
       return;
     }
+    // RIFIN 65: riga NON TRACCIATA (sale, acqua, lievito padre): si
+    // consuma SENZA lotto, niente FEFO niente "Assegna lotti": la
+    // quantità della riga è il consumo vero del verbale
+    if (r.non_tracciato) {
+      html += '<div class="riga">' +
+        '<div class="riga-testa">' +
+        '<input type="number" step="0.001" min="0" value="' + qtaVista(riga) + '" data-qta="' + i + '" class="qta-input">' +
+        '<b>' + esc(r.nome) + '</b> ' + selUmRiga(i, riga) +
+        ' <span class="badge b-gray" title="Si consuma senza lotto">non tracciato</span>' +
+        '<span class="muted">da ricetta: ' + fmt(r.qta_ricetta) + "</span>" +
+        '<button class="btn sec mini rosso" data-escludi="' + i + '" title="Escludi questa riga solo per questa produzione">' + X + '</button>' +
+        "</div>" +
+        '<div class="chips"><div class="muted">Consumo senza lotto: la quantità qui sopra è quella usata (nessuna giacenza da scaricare).</div></div>' +
+        "</div>";
+      return;
+    }
     html += '<div class="riga">' +
       '<div class="riga-testa">' +
       '<input type="number" step="0.001" min="0" value="' + qtaVista(riga) + '" data-qta="' + i + '" class="qta-input">' +
@@ -1637,6 +1655,21 @@ function renderRighe() {
         '<option value="0">— scegli ingrediente —</option>' + opzioni + "</select>" +
         '<button class="btn sec mini rosso" data-escludi="' + i + '" title="Rimuovi aggiunta">✕</button>' +
         "</div></div>";
+      return;
+    }
+    // RIFIN 65: aggiunta NON TRACCIATA: come la riga di ricetta, si
+    // consuma senza lotto e senza pannello ⚖
+    if (r.non_tracciato) {
+      html += '<div class="riga aggiunta">' +
+        '<div class="riga-testa">' +
+        '<input type="number" step="0.001" min="0" value="' + qtaVista(r) + '" data-qta="' + i + '" class="qta-input">' +
+        "<b>" + esc(r.nome) + "</b> " + selUmRiga(i, r) +
+        '<span class="badge b-amber">aggiunta</span>' +
+        ' <span class="badge b-gray" title="Si consuma senza lotto">non tracciato</span>' +
+        '<button class="btn sec mini rosso" data-escludi="' + i + '" title="Rimuovi aggiunta">' + X + '</button>' +
+        "</div>" +
+        '<div class="chips"><div class="muted">Consumo senza lotto: la quantità qui sopra è quella usata.</div></div>' +
+        "</div>";
       return;
     }
     html += '<div class="riga aggiunta">' +
@@ -1691,6 +1724,7 @@ function renderRighe() {
       RIGHE[i].umSel = p.unita_misura || "";   // la u.m. scelta riparte dall'anagrafica
       RIGHE[i].densita = p.densita || null;    // RIFIN 51: ponte peso<->volume
       RIGHE[i].ingrediente_id = p.id;   // serve al pannello ⚖ (registra lotto al volo)
+      RIGHE[i].non_tracciato = !!p.non_tracciato;   // RIFIN 65
       RIGHE[i].assegnazioni = null;   // lotti nuovi: si riparte dalla FEFO
       PANNELLO_ASSEGNA = null;
       try {
@@ -2023,6 +2057,17 @@ async function salvaProduzione() {
   // oppure i lotti scelti A MANO con "⚖ Assegna lotti"
   const consumi = [];
   for (const r of RIGHE.filter(x => x.attiva && x.qta > 0)) {
+    if (r.non_tracciato) {
+      // RIFIN 65: si consuma SENZA lotto (sale, acqua, lievito padre):
+      // la quantità della riga è il consumo, il backend la valida contro
+      // il flag dell'anagrafica
+      consumi.push({
+        origine: "non_tracciato",
+        prodotto_id: r.ingrediente_id,
+        quantita_usata: r.qta,
+      });
+      continue;
+    }
     let assegnazioni;
     let mancante = 0;
     if (r.assegnazioni) {
@@ -2721,6 +2766,7 @@ async function caricaIngredientiAnag() {
         righe.map(p =>
           '<tr data-id="' + p.id + '"><td><b>' + esc(p.nome) + "</b>" +
           (p.semilavorato ? ' <span class="badge b-amber">semilavorato</span>' : "") +
+          (p.non_tracciato ? ' <span class="badge b-gray" title="Si consuma senza lotto">non tracciato</span>' : "") +   // RIFIN 65
           (p.denominazione_legale
             ? '<div class="muted" style="font-size:11px">' + esc(p.denominazione_legale) + "</div>"
             : "") + "</td>" +
@@ -3164,7 +3210,8 @@ function renderSchedaIngrediente(d) {
   ANAG_ATTIVI = new Set(d.allergeni.map(a => a.id));
   $("dettaglio-anagrafica-testo").innerHTML =
     "<h2 style='margin:0 0 6px'>🛒 " + esc(d.nome) + ' <span class="badge b-gray">ingrediente</span>' +
-    (d.semilavorato ? ' <span class="badge b-amber">semilavorato</span>' : "") + "</h2>" +
+    (d.semilavorato ? ' <span class="badge b-amber">semilavorato</span>' : "") +
+    (d.non_tracciato ? ' <span class="badge b-gray">non tracciato</span>' : "") + "</h2>" +   // RIFIN 65
     "<div class='form-grid'>" +
     "<div><label>Nome *</label><input id='anag-nome' value='" + esc(d.nome) + "'></div>" +
     "<div><label>Denominazione legale *</label><input id='anag-denom' value='" + esc(d.denominazione_legale || "") + "'>" +
@@ -3177,6 +3224,8 @@ function renderSchedaIngrediente(d) {
     "<div><label>Sigla (per i lotti in arrivo)</label><input id='anag-sigla' class='mono' value='" + esc(d.sigla || "") + "'></div>" +
     "<div><label>Semilavorato</label><input type='checkbox' id='anag-semil'" + (d.semilavorato ? " checked" : "") + " style='width:auto;transform:scale(1.4);margin-top:6px'>" +
     "<div class='hint'>Ingrediente acquistato che è già un semilavorato: in ricetta entra come tutti gli altri.</div></div>" +
+    "<div><label>Non tracciato</label><input type='checkbox' id='anag-nontracc'" + (d.non_tracciato ? " checked" : "") + " style='width:auto;transform:scale(1.4);margin-top:6px'>" +
+    "<div class='hint'>RIFIN 65: si consuma senza lotto (sale, acqua, lievito padre): niente arrivi né magazzino, nel verbale basta la quantità.</div></div>" +
     "<div class='full'><label>Note</label><input id='anag-note' value='" + esc(d.note || "") + "'></div>" +
     "<div class='full'><label>Allergeni <span class='muted'>(clic per attivare/disattivare)</span></label>" +
     "<div id='anag-chips' class='chips'></div>" +
@@ -3199,6 +3248,7 @@ function renderSchedaIngrediente(d) {
       unita_misura: $("anag-um").value.trim(),
       densita: $("anag-densita").value === "" ? null : Number($("anag-densita").value),
       semilavorato: $("anag-semil").checked,   // RIFIN 58
+      non_tracciato: $("anag-nontracc").checked,   // RIFIN 65
       sigla: $("anag-sigla").value.trim(),
       note: $("anag-note").value.trim(),
       allergeni: [...ANAG_ATTIVI],
@@ -3426,6 +3476,7 @@ $("anag-nuovo-ing").addEventListener("click", () => {
   ["nai-nome", "nai-denom", "nai-um", "nai-sigla", "nai-marca", "nai-note", "nai-densita"].forEach(i => $(i).value = "");
   $("nai-cons").value = "Frigo";
   $("nai-semil").checked = false;   // RIFIN 58
+  $("nai-nontracc").checked = false;   // RIFIN 65
   NAI_ATTIVI = new Set();
   NAI_DENOM_AUTO = true;
   NAI_DENS_AUTO = true;
@@ -3587,6 +3638,7 @@ $("nai-salva").addEventListener("click", async () => {
         sigla: $("nai-sigla").value.trim() || null,
         densita: $("nai-densita").value === "" ? null : Number($("nai-densita").value),
         semilavorato: $("nai-semil").checked,   // RIFIN 58
+        non_tracciato: $("nai-nontracc").checked,   // RIFIN 65
         note: $("nai-note").value.trim() || null,
         allergeni: [...NAI_ATTIVI],
       }),

@@ -53,7 +53,7 @@ def ingredienti_lotto(conn, lotto_interno_id, accumulo=None, fattore=1.0):
     if accumulo is None:
         accumulo = {}
     righe = conn.execute(
-        "SELECT origine, lotto_origine_id, quantita_usata "
+        "SELECT origine, lotto_origine_id, prodotto_id, quantita_usata "
         "FROM consumi WHERE lotto_interno_id = ?",
         (lotto_interno_id,),
     ).fetchall()
@@ -68,6 +68,14 @@ def ingredienti_lotto(conn, lotto_interno_id, accumulo=None, fattore=1.0):
                 continue
             accumulo[lotto["prodotto_id"]] = (
                 accumulo.get(lotto["prodotto_id"], 0.0) + usata * fattore
+            )
+        elif r["origine"] == "non_tracciato":
+            # RIFIN 65: consumo SENZA lotto (sale, acqua, lievito padre):
+            # il prodotto è scritto nel consumo, si accumula e basta
+            if r["prodotto_id"] is None:
+                continue
+            accumulo[r["prodotto_id"]] = (
+                accumulo.get(r["prodotto_id"], 0.0) + usata * fattore
             )
         else:
             # Lotto interno consumato: si scala per la frazione usata,

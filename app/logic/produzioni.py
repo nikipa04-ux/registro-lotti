@@ -143,7 +143,7 @@ def proponi_produzione(conn, prodotto_id, oggi=None):
     for r in conn.execute(
         "SELECT rr.ingrediente_id, rr.quantita, rr.um_scritta, rr.facoltativa, "
         "p.nome, "
-        "p.unita_misura, p.densita, fr.nome AS famiglia "
+        "p.unita_misura, p.densita, p.non_tracciato, fr.nome AS famiglia "
         "FROM ricette_righe rr "
         "JOIN prodotti p ON p.id = rr.ingrediente_id "
         "LEFT JOIN ricette ric ON ric.prodotto_id = rr.ingrediente_id "
@@ -151,9 +151,16 @@ def proponi_produzione(conn, prodotto_id, oggi=None):
         "WHERE rr.ricetta_id = ? ORDER BY rr.id",
         (ricetta["id"],),
     ).fetchall():
-        lotti = lotti_disponibili(conn, r["ingrediente_id"], oggi)
-        assegnazioni, coperto = copertura_fefo(lotti, r["quantita"])
-        # NIENTE tag "semilavorato": la riga mostra la FAMIGLIA dell'ingrediente,
+        # RIFIN 65: ingrediente NON TRACCIATO (sale, acqua, lievito padre):
+        # niente lotti, niente FEFO, niente 'mancante'. Nel verbale si
+        # consuma senza lotto, la quantità la corregge l'operatore.
+        non_tracciato = bool(r["non_tracciato"])
+        if non_tracciato:
+            lotti, assegnazioni, coperto = [], [], r["quantita"]
+        else:
+            lotti = lotti_disponibili(conn, r["ingrediente_id"], oggi)
+            assegnazioni, coperto = copertura_fefo(lotti, r["quantita"])
+        # NIENTE tag "semilaborato": la riga mostra la FAMIGLIA dell'ingrediente,
         # presa dalla SUA ricetta (la famiglia nasce lì, ed è l'utente a
         # crearne quante vuole). Ingrediente acquistato -> famiglia null.
         righe.append({
@@ -170,6 +177,8 @@ def proponi_produzione(conn, prodotto_id, oggi=None):
             # la esclude col solito ✕ senza che il verbale risulti
             # «ricetta modificata» (variare il semilavorato facoltativo è previsto)
             "facoltativa": bool(r["facoltativa"]),
+            # RIFIN 65: l'ingrediente si consuma SENZA lotto
+            "non_tracciato": non_tracciato,
             "qta_ricetta": r["quantita"],
             "lotti": [
                 {"id": l["id"], "codice_lotto": l["codice_lotto"],
@@ -270,10 +279,34 @@ def registra_produzione(conn, dati):
             qta = float(c.get("quantita_usata"))
         except (TypeError, ValueError):
             qta = -1.0
-        if origine not in ("ingresso", "interno"):
-            raise ErroreProduzione('Origine consumo non valida: "ingresso" o "interno"')
+        if origine not in ("ingresso", "interno", "non_tracciato"):
+            raise ErroreProduzione(
+                'Origine consumo non valida: "ingresso", "interno" o "non_tracciato"'
+            )
         if qta <= 0:
             raise ErroreProduzione("Le quantità usate devono essere maggiori di zero")
+        if origine == "non_tracciato":
+            # RIFIN 65: consumo SENZA lotto (sale, acqua, lievito padre):
+            # l'ingrediente deve essere dichiarato non tracciato in Anagrafiche
+            pid = c.get("prodotto_id")
+            ingrediente = conn.execute(
+                "SELECT id, nome, non_tracciato FROM prodotti WHERE id = ?", (pid,)
+            ).fetchone()
+            if not ingrediente:
+                raise ErroreProduzione("Ingrediente del consumo non tracciato inesistente")
+            if not ingrediente["non_tracciato"]:
+                raise ErroreProduzione(
+                    f'"{ingrediente["nome"]}" non è un ingrediente non tracciato: '
+                    "consuma un lotto, oppure dichiaralo non tracciato in Anagrafiche"
+                )
+            if (origine, pid) in visti:
+                raise ErroreProduzione(
+                    "Stesso ingrediente non tracciato consumato due volte: "
+                    "unisci le quantità in una riga"
+                )
+            visti.add((origine, pid))
+            usati.add(pid)
+            continue
         if (origine, lotto_id) in visti:
             raise ErroreProduzione("Stesso lotto consumato due volte: unisci le quantità in una riga")
         visti.add((origine, lotto_id))
@@ -358,6 +391,16 @@ def registra_produzione(conn, dati):
     )
     lotto_interno_id = cur.lastrowid
     for c in consumi:
+        if c.get("origine") == "non_tracciato":
+            # RIFIN 65: consumo senza lotto: resta il CHI (prodotto_id)
+            # e il QUANTO; nessuno scarico di giacenza
+            conn.execute(
+                "INSERT INTO consumi (lotto_interno_id, origine, lotto_origine_id, "
+                "prodotto_id, quantita_usata) VALUES (?, ?, NULL, ?, ?)",
+                (lotto_interno_id, "non_tracciato", c["prodotto_id"],
+                 float(c["quantita_usata"])),
+            )
+            continue
         conn.execute(
             "INSERT INTO consumi (lotto_interno_id, origine, lotto_origine_id, quantita_usata) "
             "VALUES (?, ?, ?, ?)",

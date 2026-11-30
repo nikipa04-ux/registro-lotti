@@ -63,6 +63,10 @@ CREATE TABLE IF NOT EXISTS prodotti (
                                     -- di farcitura): SOLO dichiarativo, badge in
                                     -- Anagrafiche; in ricetta entra come TUTTI gli
                                     -- altri ingredienti (nessuna auto-casella)
+    non_tracciato INTEGER NOT NULL DEFAULT 0,  -- RIFIN 65: si consuma SENZA lotto
+                                    -- (sale, acqua, lievito padre): nel verbale non
+                                    -- passa dalla FEFO, fuori da Magazzino/Scadenze;
+                                    -- in etichetta HACCP va con la quantità usata
     note TEXT
 );
 
@@ -127,8 +131,11 @@ CREATE TABLE IF NOT EXISTS lotti_interni (
 CREATE TABLE IF NOT EXISTS consumi (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     lotto_interno_id INTEGER NOT NULL REFERENCES lotti_interni(id),
-    origine TEXT NOT NULL CHECK (origine IN ('ingresso', 'interno')),
-    lotto_origine_id INTEGER NOT NULL,
+    origine TEXT NOT NULL CHECK (origine IN ('ingresso', 'interno', 'non_tracciato')),
+    lotto_origine_id INTEGER,       -- il lotto consumato; NULL se non_tracciato
+    prodotto_id INTEGER REFERENCES prodotti(id),  -- RIFIN 65: chi è stato
+                                    -- consumato SENZA lotto (solo origine
+                                    -- 'non_tracciato': sale, acqua, lievito padre)
     quantita_usata REAL,
     UNIQUE (lotto_interno_id, origine, lotto_origine_id)
 );

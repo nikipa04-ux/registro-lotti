@@ -266,6 +266,13 @@ La produzione è SLAVE della ricetta MASTER: la proposta parte dalle righe
 della ricetta, l'operatore al massimo corregge.
 - **⬇ Excel** (RIFIN 61): esporta la tabella con la ricerca attiva
   (vedi "Esportazione Excel")
+- **Righe non tracciate** (RIFIN 65): sale, acqua, lievito padre si
+  consumano SENZA lotto: la riga non propone lotti e non ha
+  "Assegna lotti", la quantità che scrivi è il consumo del verbale;
+  escluderla col ✕ vale come per ogni riga obbligatoria («ricetta
+  modificata» se manca); nel dettaglio del lotto interno il consumo
+  non tracciato compare senza codice lotto ("non tracciato"), e
+  l'etichetta HACCP lo dichiara con la quantità usata
 
 - **Ricetta modificata**: se il verbale usa un insieme di ingredienti DIVERSO
   dalla ricetta master (uno aggiunto o una riga obbligatoria esclusa; le
@@ -530,7 +537,12 @@ ricetta (qui NON si tocca, al massimo la si apre).
   **Semilavorato** (es. crema al pistacchio comprata): SOLO dichiarativa,
   badge ambra nella tabella Ingredienti e nella scheda; in ricetta
   l'ingrediente entra come TUTTI gli altri (nessuna casella auto-spuntata,
-  la facoltativa riga per riga resta manuale). **RIFIN 51**: anche la
+  la facoltativa riga per riga resta manuale). **RIFIN 65**: casella
+  **Non tracciato** (sale, acqua, lievito padre): l'ingrediente entra in
+  ricetta come tutti gli altri, ma nel verbale si consuma SENZA lotto
+  (niente FEFO, niente "Assegna lotti", niente giacenze da scaricare):
+  badge grigio in tabella e scheda, fuori da Magazzino e Scadenze,
+  nell'etichetta HACCP con la quantità usata. **RIFIN 51**: anche la
   DENSITÀ è
   suggerita per nome (latte 1,03, panna 1,00, olio 0,92, miele 1,40,
   alcool 0,79, jamaica bianco 0,948, succo di arancia 1,045, succo di
