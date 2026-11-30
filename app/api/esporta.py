@@ -13,7 +13,7 @@ from fastapi import APIRouter, Response
 from ..db import connessione
 from ..logic.anagrafiche import lista_ingredienti, lista_prodotti
 from ..logic.magazzino import lista_scadenze, magazzino
-from ..logic.ricette import lista_ricette
+from ..logic.ricette import dettaglio_ricetta, lista_ricette
 from ..logic.xlsx import genera_xlsx, nome_file
 from .anagrafiche import lista_fornitori as _fornitori_api
 from .arrivi import lista_arrivi as _arrivi_api
@@ -101,15 +101,31 @@ def esporta_produzioni(testo: str = ""):
 
 @router.get("/ricette")
 def esporta_ricette(testo: str = ""):
-    """Le ricette master con la ricerca attiva."""
+    """Le ricette COMPLETE di ingredienti e quantità (RIFIN 64): una
+    riga per ingrediente con la colonna Ricetta ripetuta, così in Excel
+    si filtra per ricetta o per ingrediente. La quantità viaggia come la
+    scrivi in ricetta (dose_qta/dose_um, es. '500 g') e il procedimento
+    sta in fondo; una ricetta senza righe resta comunque nel file."""
+    out = []
     with connessione() as conn:
-        righe = lista_ricette(conn, testo)
+        for r in lista_ricette(conn, testo):
+            d = dettaglio_ricetta(conn, r["prodotto_id"]) or {}
+            righe = d.get("righe") or [None]   # senza righe: una riga vuota
+            for rr in righe:
+                out.append([
+                    r["prodotto"], r["famiglia"], r["resa"],
+                    rr["nome"] if rr else None,
+                    rr["dose_qta"] if rr else None,
+                    rr["dose_um"] if rr else None,
+                    bool(rr and rr["facoltativa"]),
+                    d.get("procedimento"),
+                ])
     return _risposta(
         "ricette", "Ricette",
-        ["Prodotto", "Famiglia", "Resa", "Ingredienti", "Procedimento"],
-        [[r["prodotto"], r["famiglia"], r["resa"], r["n_righe"],
-          r["procedimento"]] for r in righe],
-        [26, 14, 12, 11, 40],
+        ["Ricetta", "Famiglia", "Resa", "Ingrediente", "Quantità", "U.m.",
+         "Facoltativa", "Procedimento"],
+        out,
+        [24, 14, 12, 24, 10, 6, 11, 40],
     )
 
 

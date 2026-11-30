@@ -602,6 +602,11 @@ il server lo genera da solo (zip + XML, zero dipendenze extra:
 - Tabelle esportabili: Arrivi, Scadenze, Magazzino, Produzioni,
   Ricette, Ingredienti, Prodotti, Fornitori (le tre anagrafiche con il
   loro bottone dedicato in card)
+- **Ricette complete** (RIFIN 64): l'export di Ricette è una riga per
+  INGREDIENTE con la colonna Ricetta ripetuta (in Excel si filtra per
+  ricetta o per ingrediente): ricetta, famiglia, resa, ingrediente,
+  quantità come la scrivi in ricetta ('500 g', numero VERO nel file),
+  riga facoltativa e procedimento in fondo
 - Endpoint: GET `/api/esporta/arrivi|scadenze|magazzino|produzioni|`
   `ricette|ingredienti|prodotti|fornitori` (stessi parametri di filtro
   delle rispettive liste)
