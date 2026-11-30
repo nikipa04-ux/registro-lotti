@@ -1188,6 +1188,15 @@ async function apriDettaglioProduzione(id) {
       "<div class='det-riga'><span>Data produzione</span><b>" + esc(l.data_produzione) +
       (l.qta_prodotta != null ? " · " + fmt(l.qta_prodotta) + " " + esc(l.um || "") : "") + "</b></div>" +
       "<div class='det-riga'><span>Scadenza</span><b>" + esc(l.data_scadenza) + "</b> " + badgeScadenza(l) + "</div>" +
+      // RIFIN 66: food cost REALE del verbale: lotto per lotto, col
+      // prezzo della fattura di ognuno (i non tracciati valgono 0)
+      (dati.foodcost
+        ? "<div class='det-riga'><span>💶 Food cost (reale)</span><b>" +
+          eur(dati.foodcost.costo) +
+          (dati.foodcost.costo_unita != null
+            ? " · " + eur(dati.foodcost.costo_unita) + " a " + esc(l.um || "unità")
+            : "") + "</b></div>"
+        : "") +
       "<h2 style='margin-top:14px'>Deriva da (verbale dei consumi)</h2>" + deriva +
       "<h2 style='margin-top:14px'>Etichetta ingredienti calcolata</h2>" +
       "<p class='muted' style='margin:0 0 6px'>Ordine per quantità d'uso (Reg. UE 1169/2011): la quantità non si dichiara.</p>" +
@@ -2241,6 +2250,20 @@ async function apriDettaglioRicetta(prodotto_id) {
       (dati.famiglia ? ' <span class="badge b-gray">' + esc(dati.famiglia) + "</span>" : "") + "</b></div>" +
       "<div class='det-riga'><span>Resa</span><b>" + esc(dati.resa || "—") + "</b></div>" +
       "<div class='det-riga'><span>Sigla lotto</span><b class='mono'>" + esc(dati.prodotto.sigla || "—") + "</b></div>" +
+      // RIFIN 66: food cost della dose base, coi prezzi MEDI (ponderati
+      // sulle quantità) delle fatture d'acquisto
+      (dati.foodcost
+        ? "<div class='det-riga'><span>💶 Food cost (stima)</span><b>" +
+          eur(dati.foodcost.costo_dose) +
+          (dati.foodcost.costo_unita != null
+            ? " · " + eur(dati.foodcost.costo_unita) + " a unità di resa"
+            : "") + "</b>" +
+          (dati.foodcost.mancanti && dati.foodcost.mancanti.length
+            ? "<div class='hint'>Senza prezzo d'acquisto (contati 0): " +
+              esc(dati.foodcost.mancanti.join(", ")) + "</div>"
+            : "") +
+          "</div>"
+        : "") +
       "<h2 style='margin-top:14px'>Ingredienti (dose completa)</h2>" + righe +
       (dati.procedimento
         ? "<h2 style='margin-top:14px'>Procedimento</h2><p style='white-space:pre-line'>" + esc(dati.procedimento) + "</p>"

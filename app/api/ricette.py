@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
 
 from ..db import connessione
+from ..logic.foodcost import costo_ricetta, resa_numerica
 from ..logic.ricette import (
     ErroreRicetta,
     dettaglio_ricetta,
@@ -45,11 +46,26 @@ def libro_pdf():
 
 @router.get("/{prodotto_id}")
 def dettaglio(prodotto_id: int):
-    """La ricetta di un prodotto, con le righe complete."""
+    """La ricetta di un prodotto, con le righe complete e il food cost."""
     with connessione() as conn:
         r = dettaglio_ricetta(conn, prodotto_id)
         if not r:
             return {"errore": "Nessuna ricetta per questo prodotto"}
+        # RIFIN 66: food cost della dose base, coi prezzi MEDI (ponderati)
+        # delle fatture; ricorsivo sui semilavorati. Chi non ha nemmeno un
+        # prezzo conta 0 e finisce tra i 'mancanti'
+        ricetta = conn.execute(
+            "SELECT id, resa FROM ricette WHERE prodotto_id = ?",
+            (prodotto_id,),
+        ).fetchone()
+        mancanti = set()
+        costo = costo_ricetta(conn, ricetta["id"], None, mancanti)
+        numero = resa_numerica(r["resa"])
+        r["foodcost"] = {
+            "costo_dose": costo,
+            "costo_unita": (costo / numero) if numero else None,
+            "mancanti": sorted(mancanti),
+        }
         return r
 
 

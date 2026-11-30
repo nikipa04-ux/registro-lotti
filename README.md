@@ -273,6 +273,12 @@ della ricetta, l'operatore al massimo corregge.
   modificata» se manca); nel dettaglio del lotto interno il consumo
   non tracciato compare senza codice lotto ("non tracciato"), e
   l'etichetta HACCP lo dichiara con la quantità usata
+- **💶 Food cost (reale)** (RIFIN 66): nel dettaglio del lotto
+  interno, il costo VERO del verbale, lotto per lotto col prezzo della
+  SUA fattura (non una media); un semilavorato interno consumato vale
+  il costo del SUO verbale diviso la quantità prodotta; i non
+  tracciati valgono 0; anche il costo per unità prodotta
+  (totale / quantità prodotta)
 
 - **Ricetta modificata**: se il verbale usa un insieme di ingredienti DIVERSO
   dalla ricetta master (uno aggiunto o una riga obbligatoria esclusa; le
@@ -399,6 +405,14 @@ la ricetta ora si crea e si corregge dall'interfaccia.
   badge, resa, numero ingredienti, presenza del procedimento), riga
   cliccabile → dettaglio con righe complete (con badge famiglia
   dell'ingrediente), resa, sigla del lotto e procedimento
+- **💶 Food cost (stima)** (RIFIN 66): nel dettaglio, il costo della
+  dose base con i prezzi MEDI delle fatture: per ogni ingrediente media
+  PONDERATA sulle quantità acquistate (una fattura da 100 kg pesa più
+  di una da 1 kg); i semilavorati di laboratorio valgono il costo della
+  LORO ricetta (ricorsione); chi è tracciato e non ha nemmeno un prezzo
+  conta 0 ed è elencato sotto la voce ("senza prezzo d'acquisto");
+  anche il costo a unità di resa (es. €/pz). I non tracciati (sale,
+  acqua) valgono 0 e non sono "mancanti": non avranno mai un prezzo
 - **RIFIN 56/63, semilavorati facoltativi**: una riga della ricetta può
   essere FACOLTATIVA (crema al pistacchio delle brioches, che hanno UNA
   ricetta e il semilavorato che varia). RIFIN 63: la casella NON si spunta
