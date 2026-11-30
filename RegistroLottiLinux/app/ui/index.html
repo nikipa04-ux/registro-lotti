@@ -1,0 +1,811 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Registro Lotti</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="layout">
+
+  <!-- Navigazione (stessa del prototipo). -->
+  <aside>
+    <div class="logo">Registro Lotti<small>gestione lotti e scadenze</small></div>
+    <nav>
+      <button data-sez="dashboard" class="active">⌂ Dashboard</button>
+      <button data-sez="arrivi">📥 Arrivi</button>
+      <button data-sez="produzioni">🏭 Produzioni</button>
+      <button data-sez="ricette">📋 Ricette</button>
+      <button data-sez="scadenze">⏰ Scadenze</button>
+      <button data-sez="magazzino">📦 Magazzino</button>
+      <button data-sez="anagrafiche">📇 Anagrafiche</button>
+      <button data-sez="produttore">🏠 Produttore</button>
+    </nav>
+  </aside>
+
+  <main>
+
+    <!-- ======================= DASHBOARD ======================= -->
+    <section id="sez-dashboard">
+      <h1>Dashboard</h1>
+      <p class="sub"><span id="sub-oggi">…</span> · <span id="conn" class="conn">connessione al server…</span></p>
+
+      <div class="stats" id="stats">
+        <div class="stat"><div class="n">…</div><div class="l">…</div></div>
+      </div>
+
+      <div class="card">
+        <h2>⏰ In scadenza entro 7 giorni</h2>
+        <div id="tabella-scadenze"><div class="loading">carico i dati…</div></div>
+      </div>
+
+      <div class="toolbar">
+        <button class="btn" id="btn-nuovo-arrivo-dash">+ Nuovo arrivo</button>
+        <button class="btn sec" id="btn-nuova-produzione-dash">+ Nuova produzione</button>
+      </div>
+    </section>
+
+    <!-- ======================== PRODUZIONI ======================== -->
+    <section id="sez-produzioni" hidden>
+      <h1>Produzioni</h1>
+      <p class="sub">Lotti generati in negozio: i consumi sono il verbale, etichetta e giacenze si calcolano da lì.</p>
+
+      <div class="flash" id="flash-produzioni" hidden></div>
+
+      <div class="toolbar filtri">
+        <input id="cerca-produzioni" type="search"
+               placeholder="Cerca prodotto o lotto interno…">
+        <span id="contatore-produzioni" class="muted"></span>
+        <button class="btn" id="btn-nuova-produzione">+ Nuova produzione</button>
+        <button class="btn sec" id="exp-produzioni" title="Esporta la tabella dei lotti interni in Excel">⬇ Excel</button>
+      </div>
+
+      <div class="card">
+        <h2>Lotti interni</h2>
+        <div id="tabella-produzioni"><div class="loading">carico i dati…</div></div>
+      </div>
+
+      <div class="card" id="dettaglio-produzione" hidden>
+        <h2>Dettaglio lotto interno <button class="chiudi" id="chiudi-dettaglio-prod">✕</button></h2>
+        <div id="dettaglio-produzione-testo"><div class="loading">carico i dati…</div></div>
+      </div>
+    </section>
+
+    <!-- ========================= RICETTE ========================= -->
+    <section id="sez-ricette" hidden>
+      <h1>Ricette</h1>
+      <p class="sub">Il master delle produzioni: resa, righe e procedimento. La famiglia del prodotto nasce qui.</p>
+
+      <div class="flash" id="flash-ricette" hidden></div>
+
+      <div class="toolbar filtri">
+        <input id="cerca-ricette" type="search" placeholder="Cerca prodotto…">
+        <span id="contatore-ricette" class="muted"></span>
+        <button class="btn" id="btn-nuova-ricetta">+ Nuova ricetta</button>
+        <button class="btn sec" id="btn-libro-ricette" title="Tutte le ricette con ingredienti e allergeni, da stampare">🖨 PDF libro ricette</button>
+        <button class="btn sec" id="exp-ricette" title="Esporta la tabella delle ricette in Excel">⬇ Excel</button>
+      </div>
+
+      <div class="card">
+        <h2>Ricette master</h2>
+        <div id="tabella-ricette"><div class="loading">carico i dati…</div></div>
+      </div>
+
+      <div class="card" id="dettaglio-ricetta" hidden>
+        <h2>Dettaglio ricetta <button class="chiudi" id="chiudi-dettaglio-ric">✕</button></h2>
+        <div id="dettaglio-ricetta-testo"><div class="loading">carico i dati…</div></div>
+      </div>
+    </section>
+
+    <!-- ======================= ANAGRAFICHE ======================= -->
+    <section id="sez-anagrafiche" hidden>
+      <h1>Anagrafiche</h1>
+      <p class="sub">Fornitori, ingredienti acquistati e prodotti lavorati in negozio: qui i dati nascono una volta sola.</p>
+
+      <div class="flash" id="flash-anagrafiche" hidden></div>
+
+      <div class="card">
+        <div class="card-head"><h2>🛒 Ingredienti <span class="badge b-gray" id="anag-conta-ing"></span></h2>
+          <div class="azioni-gruppo">
+            <button class="btn sec" id="anag-dens-btn">💧 Densità tipiche</button>
+            <button class="btn sec" id="anag-nuovo-ing">+ Nuovo</button>
+            <button class="btn sec" id="exp-anag-ing" title="Esporta la lista ingredienti in Excel">⬇ Excel</button>
+          </div></div>
+        <input class="anag-cerca" id="cerca-anag-ing" type="search" placeholder="Cerca ingrediente (nome o marca)…" autocomplete="off">
+        <div class="scroll-list anag-alta" id="tabella-anag-ing"><div class="loading">carico i dati…</div></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>🥣 Prodotti <span class="badge b-gray" id="anag-conta-pro"></span></h2>
+          <div class="azioni-gruppo">
+            <button class="btn sec" id="anag-nuovo-pro">+ Nuovo</button>
+            <button class="btn sec" id="exp-anag-pro" title="Esporta la lista prodotti in Excel">⬇ Excel</button>
+          </div></div>
+        <div id="anag-filtro-fam" hidden></div>
+        <input class="anag-cerca" id="cerca-anag-pro" type="search" placeholder="Cerca prodotto…" autocomplete="off">
+        <div class="scroll-list anag-alta" id="tabella-anag-pro"><div class="loading">carico i dati…</div></div>
+        <div id="anag-candidati" class="hint" hidden></div>
+        <div class="hint">Il prodotto vive attraverso la sua ricetta (il master): il ➕ crea l'anagrafica e apre subito la ricetta. Qui si vedono solo prodotti con ricetta.</div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>🚚 Fornitori <span class="badge b-gray" id="anag-conta-for"></span></h2>
+          <div class="azioni-gruppo">
+            <button class="btn sec" id="anag-nuovo-for">+ Nuovo</button>
+            <button class="btn sec" id="exp-anag-for" title="Esporta la lista fornitori in Excel">⬇ Excel</button>
+          </div></div>
+        <input class="anag-cerca" id="cerca-anag-for" type="search" placeholder="Cerca fornitore…" autocomplete="off">
+        <div class="scroll-list anag-bassa" id="tabella-anag-for"><div class="loading">carico i dati…</div></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>🏷 Famiglie <span class="badge b-gray" id="anag-conta-fam"></span></h2>
+          <button class="btn sec" id="anag-fam-nuovo">+ Nuova</button></div>
+        <div class="anag-fam-riga" id="anag-fam-nuova-riga" hidden>
+          <input id="fam-nuova-nome" type="text" placeholder="Nome della nuova famiglia…" autocomplete="off">
+          <button class="btn" id="fam-nuova-aggiungi">+ Aggiungi</button>
+          <button class="btn sec" id="fam-nuova-annulla">Annulla</button>
+        </div>
+        <div id="anag-fam-errore" class="f-errore" hidden></div>
+        <div class="scroll-list anag-fam" id="tabella-anag-fam"><div class="loading">carico i dati…</div></div>
+        <div class="hint">Le famiglie si usano in ricette e produzioni. Rinominare qui aggiorna ovunque; eliminare è possibile solo se nessun prodotto la usa.</div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>⚖️ Unità di misura <span class="badge b-gray" id="anag-conta-um"></span></h2>
+          <button class="btn sec" id="anag-um-nuovo">+ Nuova</button></div>
+        <div class="anag-fam-riga" id="anag-um-nuova-riga" hidden>
+          <input id="um-nuova-nome" type="text" placeholder="Nome della nuova u.m. (es. vassoi)…" autocomplete="off">
+          <button class="btn" id="um-nuova-aggiungi">+ Aggiungi</button>
+          <button class="btn sec" id="um-nuova-annulla">Annulla</button>
+        </div>
+        <div id="anag-um-errore" class="f-errore" hidden></div>
+        <div class="scroll-list anag-fam" id="tabella-anag-um"><div class="loading">carico i dati…</div></div>
+        <div class="hint">Le unità di misura alimentano gli elenchi dell'app (produzione e futuro Magazzino). g, kg, ml e lt sono di sistema: alimentano le conversioni e non si toccano. Rinominare una u.m. libera aggiorna i prodotti che la usano; i lotti già prodotti restano con l'u.m. storica del verbale. Eliminare è possibile solo se nessun prodotto la usa.</div>
+      </div>
+
+      <div class="card" id="dettaglio-anagrafica" hidden>
+        <h2>Scheda anagrafica <button class="chiudi" id="chiudi-dettaglio-anag">✕</button></h2>
+        <div id="dettaglio-anagrafica-testo"><div class="loading">carico i dati…</div></div>
+      </div>
+    </section>
+
+    <!-- ========================= ARRIVI ========================= -->
+    <section id="sez-arrivi" hidden>
+      <h1>Arrivi</h1>
+      <p class="sub">Lotti in ingresso dai fornitori: la marca nasce qui e il magazzino parte da questi dati.</p>
+
+      <div class="flash" id="flash-arrivi" hidden></div>
+
+      <div class="toolbar filtri">
+        <input id="cerca-arrivi" type="search"
+               placeholder="Cerca prodotto, marca, lotto, fornitore, nota…">
+        <select id="fil-fornitore"><option value="0">Tutti i fornitori</option></select>
+        <select id="fil-ingrediente"><option value="0">Tutti gli ingredienti</option></select>
+        <select id="fil-scadenza">
+          <option value="all">Qualsiasi scadenza</option>
+          <option value="3">In scadenza ≤ 3 giorni</option>
+          <option value="7">In scadenza ≤ 7 giorni</option>
+          <option value="scad">Scaduti</option>
+        </select>
+        <span id="contatore-arrivi" class="muted"></span>
+        <button class="btn" id="btn-nuovo-arrivo">+ Nuovo arrivo</button>
+        <button class="btn sec" id="exp-arrivi" title="Esporta la tabella filtrata dei lotti in ingresso in Excel">⬇ Excel</button>
+      </div>
+
+      <div class="card card-larga">
+        <h2>Lotti registrati</h2>
+        <div id="tabella-arrivi"><div class="loading">carico i dati…</div></div>
+      </div>
+
+      <div class="card" id="dettaglio-arrivo" hidden>
+        <h2>Dettaglio lotto in ingresso <button class="chiudi" id="chiudi-dettaglio">✕</button></h2>
+        <div id="dettaglio-arrivo-testo"><div class="loading">carico i dati…</div></div>
+      </div>
+    </section>
+
+    <!-- ======================= SCADENZE ======================= -->
+    <section id="sez-scadenze" hidden>
+      <h1>Scadenze</h1>
+      <p class="sub">Tutti i lotti ordinati per urgenza, ingredienti e prodotti
+      separati. La finestra di default è 7 giorni; i lotti scaduti ma
+      ancora in casa si vedono solo col filtro "Scaduti": vanno buttati,
+      non nascosti. Clic su una riga per aprire il dettaglio del lotto.</p>
+
+      <div class="toolbar filtri">
+        <select id="scad-finestra">
+          <option value="3">Entro 3 giorni</option>
+          <option value="7" selected>Entro 7 giorni</option>
+          <option value="30">Entro 30 giorni</option>
+          <option value="all">Tutte le scadenze</option>
+          <option value="scad">Scaduti</option>
+        </select>
+        <span id="contatore-scad" class="muted"></span>
+        <button class="btn sec" id="exp-scadenze" title="Esporta la tabella delle scadenze in Excel">⬇ Excel</button>
+      </div>
+
+      <div class="card card-larga">
+        <h2>🛒 Ingredienti in scadenza</h2>
+        <input id="cerca-scad-ing" type="search"
+               placeholder="Cerca ingrediente, marca, lotto, fornitore…">
+        <div id="tabella-scad-ing"><div class="loading">carico i dati…</div></div>
+      </div>
+
+      <div class="card card-larga">
+        <h2>🥣 Prodotti in scadenza</h2>
+        <input id="cerca-scad-pro" type="search"
+               placeholder="Cerca prodotto o lotto interno…">
+        <div id="tabella-scad-pro"><div class="loading">carico i dati…</div></div>
+      </div>
+    </section>
+
+    <!-- ======================= MAGAZZINO ======================= -->
+    <section id="sez-magazzino" hidden>
+      <h1>Magazzino</h1>
+      <p class="sub">Giacenze calcolate dagli arrivi meno i consumi: niente si scrive a mano.
+      La copertura dice quanti giorni l'ingrediente dura ancora al ritmo attuale;
+      sotto i 7 giorni finisce in "Da ordinare" (rosso sotto i 3).</p>
+
+      <div class="toolbar">
+        <div class="chip-filtri" id="mag-chips"></div>
+        <button class="btn sec" id="exp-magazzino" title="Esporta la giacenza del magazzino in Excel">⬇ Excel</button>
+      </div>
+
+      <div class="card card-larga">
+        <h2>🛒 Da ordinare</h2>
+        <div id="mag-da-ordinare"><div class="loading">carico i dati…</div></div>
+      </div>
+
+      <div class="card card-larga">
+        <h2>📦 Giacenze e rifornimenti</h2>
+        <div id="tabella-magazzino"><div class="loading">carico i dati…</div></div>
+      </div>
+
+      <div class="card card-larga">
+        <h2>🗃 Esauriti</h2>
+        <div id="mag-esauriti"><div class="loading">carico i dati…</div></div>
+        <div class="hint">I lotti chiusi, senza giacenza: finiti nelle produzioni o
+        azzerati a mano per consumi fuori produzione (il classico: il latte del bar).
+        Restano qui per la tracciabilità: clicca una riga per la scheda del lotto
+        (se l'azzeramento era uno sbaglio, lì trovi "↩ Ripristina residua").</div>
+      </div>
+
+      <div class="card" id="dettaglio-magazzino" hidden>
+        <h2><span id="titolo-dettaglio-mag">Lotti in giacenza</span> <button class="chiudi" id="chiudi-dettaglio-mag">✕</button></h2>
+        <div id="dettaglio-magazzino-testo"><div class="loading">carico i dati…</div></div>
+      </div>
+    </section>
+
+    <!-- ======================== PRODUTTORE ======================== -->
+    <section id="sez-produttore" hidden>
+      <h1>Produttore</h1>
+      <p class="sub">Ragione sociale e indirizzo della tua attività: finiscono
+      sull'etichetta che accompagna il prodotto (Reg. UE 1169/2011 chiede
+      chi ha confezionato e dove). Se non li compili, l'etichetta resta senza.</p>
+
+      <div class="card">
+        <h2>La mia attività</h2>
+        <div class="f-campo">
+          <label for="prod-ragione">Ragione sociale</label>
+          <input id="prod-ragione" type="text" autocomplete="off" maxlength="80"
+                 placeholder="es. Pasticceria Dolce Vita di N. Panichi">
+        </div>
+        <div class="f-campo">
+          <label for="prod-indirizzo">Indirizzo (facoltativo)</label>
+          <input id="prod-indirizzo" type="text" autocomplete="off" maxlength="120"
+                 placeholder="es. Via Roma 12, 00100 Roma">
+        </div>
+        <div class="f-campo">
+          <label for="prod-piva">P.IVA (facoltativa)</label>
+          <input id="prod-piva" type="text" autocomplete="off" maxlength="20"
+                 placeholder="es. 01234567890">
+        </div>
+        <div id="prod-errore" class="f-errore" hidden></div>
+        <div class="f-azioni">
+          <button class="btn" id="prod-salva">💾 Salva</button>
+        </div>
+      </div>
+
+      <!-- RIFIN 59: copia di backup scaricabile (chiavetta, cloud, dove vuoi) -->
+      <div class="card">
+        <h2>💾 Backup del database</h2>
+        <p class="muted">Scarica una copia completa e coerente del registro:
+        il nome del file porta la data di oggi. Mettila su una chiavetta,
+        nel cloud o dove preferisci: è il file .db del programma.</p>
+        <div class="f-azioni">
+          <a class="btn" id="backup-scarica" href="/api/impostazioni/backup">⬇ Scarica copia di backup</a>
+        </div>
+        <div class="hint">Per RIPRISTINARLA: chiudi il server (chiudi la
+        finestra di avvia.bat), rinomina il file scaricato in
+        registro-lotti.db, sostituiscilo a quello in data/ (tieni da
+        parte il vecchio!), riavvia avvia.bat.</div>
+      </div>
+
+      <div class="card">
+        <h2>Anteprima dal vivo dell'etichetta</h2>
+        <p class="muted">Il contenuto è un esempio; ragione sociale e indirizzo sono i tuoi,
+        aggiornati mentre scrivi. È così che la cella esce dal PDF.</p>
+        <div class="anteprima-fogli">
+          <div class="anteprima-cell">
+            <div class="ant-ragione" id="ant-ragione"></div>
+            <div class="ant-nome">Bignè della casa</div>
+            <div class="ant-riga">Lotto: <span class="mono">BIG-20261118-01</span></div>
+            <div class="ant-riga">Prodotto il: 2026-11-18&nbsp;&nbsp;Scade il: 2026-11-25</div>
+            <div class="ant-tit">Ingredienti</div>
+            <div class="ant-ing">Farina di grano tenero tipo 00, uova fresche di gallina,
+            burro, zucchero, latte intero fresco pastorizzato, lievito per dolci</div>
+            <div class="ant-all">Contiene: Cereali con glutine, Latte, Uova</div>
+            <div class="ant-indirizzo" id="ant-indirizzo"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+</div>
+
+<!-- ===================== NUOVO ARRIVO (modal) ===================== -->
+<div class="overlay" id="overlay-arrivo" hidden>
+  <div class="modal">
+    <h2>Nuovo arrivo</h2>
+    <p class="sub">Il codice lotto è quello stampato sull'etichetta della confezione.</p>
+
+    <div class="f-row">
+      <div class="f-campo">
+        <label for="na-prodotto">Ingrediente <span class="req">*</span></label>
+        <div class="combo">
+          <input id="na-prodotto" type="text" autocomplete="off"
+                 placeholder="Cerca per nome o sigla (es. lat, UOV)…">
+          <div class="combo-dd" id="dd-prod" hidden></div>
+        </div>
+        <input type="hidden" id="na-prodotto-id">
+        <div class="hint" id="hint-prod" hidden></div>
+      </div>
+      <div class="f-campo">
+        <label for="na-fornitore">Fornitore <span class="req">*</span></label>
+        <div class="combo">
+          <input id="na-fornitore" type="text" autocomplete="off"
+                 placeholder="Cerca fornitore…">
+          <div class="combo-dd" id="dd-forn" hidden></div>
+        </div>
+        <input type="hidden" id="na-fornitore-id">
+      </div>
+    </div>
+
+    <!-- Creazione rapida ingrediente (se non è in lista) -->
+    <div class="qc" id="qc-prod" hidden>
+      <div class="qc-tit">➕ Nuovo ingrediente: <input id="qc-prod-nome" class="qc-nome" type="text" placeholder="nome ingrediente">
+        <span class="muted">(il resto lo completi in Anagrafiche)</span></div>
+      <div class="f-row">
+        <div class="f-campo">
+          <label for="qc-cons">Conservazione *</label>
+          <select id="qc-cons">
+            <option value="Frigo">🧊 Frigo</option>
+            <option value="Freezer">🧊 Freezer</option>
+            <option value="Magazzino">📦 Magazzino</option>
+          </select>
+        </div>
+        <div class="f-campo">
+          <label for="qc-um">Unità di misura *</label>
+          <div class="combo">
+            <input id="qc-um" type="text" placeholder="es. kg" autocomplete="off">
+            <input type="hidden" id="qc-um-id">
+            <div class="combo-dd" id="dd-qcum" hidden></div>
+          </div>
+        </div>
+        <div class="f-campo">
+          <label for="qc-sigla">Sigla (facoltativa)</label>
+          <input id="qc-sigla" type="text" placeholder="es. PAN">
+        </div>
+        <div class="f-campo">
+          <label for="qc-densita">Densità g/ml <span class="muted">(liquidi)</span></label>
+          <input id="qc-densita" type="number" step="0.001" min="0" placeholder="es. 1,03" autocomplete="off">
+          <div class="hint" id="qc-densita-hint">Con la densità puoi scrivere i grammi anche su un liquido in litri. Se lasci il campo vuoto, la prende da sola dalla tabella Densità tipiche.</div>
+        </div>
+      </div>
+      <div class="f-row">
+        <div class="f-campo">
+          <label for="qc-marca">Marca abituale (facoltativa)</label>
+          <input id="qc-marca" type="text">
+        </div>
+        <div class="f-campo">
+          <label for="qc-denom">Denominazione legale (facoltativa)</label>
+          <input id="qc-denom" type="text" placeholder="come sull'etichetta d'acquisto"
+                 title="Ingrediente composto (es. cioccolato): scrivi SOLO le parti separate da virgola, es. 'zucchero, pasta di cacao, burro di cacao'. Nell'etichetta e nel libro ricette le parti compaiono come righe distinte, i doppioni eliminati.">
+        </div>
+      </div>
+      <div class="f-campo">
+        <label>Allergeni <span class="muted">(clic per attivare/disattivare)</span></label>
+        <div id="qc-chips" class="chips"></div>
+        <div class="hint">I 14 allergeni obbligatori da etichetta (Reg. UE 1169/2011).</div>
+      </div>
+      <div class="f-azioni">
+        <button class="btn sec" id="qc-annulla">Annulla</button>
+        <button class="btn" id="qc-crea">Crea ingrediente</button>
+      </div>
+    </div>
+
+    <!-- Creazione rapida fornitore (se non è in lista) -->
+    <div class="qc" id="qc-forn" hidden>
+      <div class="qc-tit">➕ Nuovo fornitore: <input id="qc-forn-nome" class="qc-nome" type="text" placeholder="nome fornitore">
+        <span class="muted">(poi lo completi in Anagrafiche)</span></div>
+      <div class="f-row">
+        <div class="f-campo">
+          <label for="qc-forn-piva">P. IVA (facoltativa)</label>
+          <input id="qc-forn-piva" type="text">
+        </div>
+      </div>
+      <div class="f-azioni">
+        <button class="btn sec" id="qc-forn-annulla">Annulla</button>
+        <button class="btn" id="qc-forn-crea">Crea fornitore</button>
+      </div>
+    </div>
+
+    <div class="f-row">
+      <div class="f-campo">
+        <label for="na-lotto">Codice lotto</label>
+        <input id="na-lotto" type="text" autocomplete="off" placeholder="es. L2607A">
+      </div>
+      <div class="f-campo">
+        <label for="na-marca">Marca (se diversa dall'abituale)</label>
+        <input id="na-marca" type="text" autocomplete="off">
+      </div>
+    </div>
+
+    <div class="f-row">
+      <div class="f-campo">
+        <label for="na-arrivo">Data arrivo</label>
+        <input id="na-arrivo" type="date">
+      </div>
+      <div class="f-campo">
+        <label for="na-scadenza">Data scadenza</label>
+        <input id="na-scadenza" type="date">
+      </div>
+      <div class="f-campo">
+        <label for="na-quantita">Quantità <span id="na-um" class="um"></span></label>
+        <input id="na-quantita" type="number" step="0.001" min="0">
+      </div>
+    </div>
+
+    <div class="f-row">
+      <div class="f-campo">
+        <label for="na-prezzo">Prezzo unitario € (facoltativo)</label>
+        <input id="na-prezzo" type="number" step="0.01" min="0">
+      </div>
+      <div class="f-campo">
+        <label for="na-iva">IVA % (facoltativa)</label>
+        <input id="na-iva" type="number" step="1" min="0" max="100">
+      </div>
+    </div>
+
+    <div class="f-campo">
+      <label for="na-nota">Nota di prodotto (facoltativa)</label>
+      <input id="na-nota" type="text" autocomplete="off"
+             placeholder="es. RENO X, confezione da 5 kg, granulometria fine">
+      <div class="hint">Descrive QUESTA consegna (qualità, confezione, aspetto):
+        la cerchi poi anche dalla barra di ricerca. Le note generali
+        dell'ingrediente stanno nella sua scheda in Anagrafiche.</div>
+    </div>
+
+    <div class="f-errore" id="na-errore" hidden></div>
+
+    <div class="f-azioni">
+      <button class="btn sec" id="na-annulla">Annulla</button>
+      <button class="btn" id="na-salva">Salva arrivo</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= NUOVA PRODUZIONE (modal, flusso guidato) ================= -->
+<div class="overlay" id="overlay-produzione" hidden>
+  <div class="modal xl">
+    <h2>Nuova produzione</h2>
+    <p class="sub">La ricetta propone i lotti da consumare (FEFO): tu al massimo correggi.</p>
+
+    <div class="steps">
+      <span class="step on">1. Prodotto</span>
+      <span class="step on">2. Lotti usati</span>
+      <span class="step">3. Conferma</span>
+    </div>
+
+    <div class="f-row np-testata">
+      <div class="f-campo">
+        <label for="np-prodotto">Prodotto da produrre <span class="req">*</span></label>
+        <div class="combo">
+          <input id="np-prodotto" type="text" autocomplete="off"
+                 placeholder="Cerca prodotto (nome o sigla)…">
+          <div class="combo-dd" id="dd-npprod" hidden></div>
+        </div>
+        <input type="hidden" id="np-prodotto-id">
+        <div class="hint" id="np-hint" hidden></div>
+        <div class="qc" id="qc-npprod" hidden>
+          <div class="qc-tit">➕ Nuovo prodotto da laboratorio: <input id="qc-npprod-nome" class="qc-nome" type="text" placeholder="nome prodotto">
+            <span class="muted">(la famiglia arriverà dalla ricetta)</span></div>
+          <div class="f-row">
+            <div class="f-campo">
+              <label for="qc-npsigla">Sigla (facoltativa)</label>
+              <input id="qc-npsigla" type="text" placeholder="es. TOR">
+            </div>
+          </div>
+          <div class="f-azioni">
+            <button class="btn sec" id="qc-npprod-annulla">Annulla</button>
+            <button class="btn" id="qc-npprod-crea">Crea prodotto</button>
+          </div>
+        </div>
+      </div>
+      <div class="f-campo">
+        <label for="np-data">Data produzione <span class="req">*</span></label>
+        <input id="np-data" type="date">
+      </div>
+      <div class="f-campo">
+        <label for="np-scadenza">Data scadenza <span class="req">*</span></label>
+        <input id="np-scadenza" type="date">
+      </div>
+      <div class="f-campo">
+        <label for="np-qta">Quantità prodotta <span id="np-um" class="um"></span></label>
+        <div class="con-um combo">
+          <input id="np-qta" type="number" step="0.001" min="0">
+          <input id="np-qta-um" type="text" placeholder="u.m." autocomplete="off" hidden
+                 title="Cambia u.m.: stesso tipo (g↔kg, ml↔lt) il numero si riconverte da solo e si salva in canonica; tipo diverso (pz, teglie, porzioni) nessun calcolo, il lotto registra l'u.m. scelta">
+          <input type="hidden" id="np-qta-um-id">
+          <div class="combo-dd" id="dd-npum" hidden></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="np-ricetta"><div class="loading">scegli il prodotto: la proposta FEFO comparirà qui</div></div>
+
+    <div id="np-errore" class="f-errore" hidden></div>
+
+    <div class="f-azioni">
+      <button class="btn sec" id="np-annulla">Annulla</button>
+      <button class="btn" id="np-salva">Salva produzione</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= NUOVA/MODIFICA RICETTA (modal) ================= -->
+<div class="overlay" id="overlay-ricetta" hidden>
+  <div class="modal largo">
+    <h2 id="nr-titolo">Nuova ricetta</h2>
+    <p class="sub">La ricetta è il master: la produzione la legge e ne fotografa la famiglia.</p>
+
+    <div class="f-row">
+      <div class="f-campo">
+        <label for="nr-prodotto">Prodotto da produrre <span class="req">*</span></label>
+        <div class="combo">
+          <input id="nr-prodotto" type="text" autocomplete="off"
+                 placeholder="Cerca o crea il prodotto (es. Bignè)…">
+          <div class="combo-dd" id="dd-rprod" hidden></div>
+        </div>
+        <input type="hidden" id="nr-prodotto-id">
+        <div class="hint" id="nr-hint" hidden></div>
+        <div class="qc" id="qc-rprod" hidden>
+          <div class="qc-tit">➕ Nuovo prodotto da laboratorio: <input id="qc-rprod-nome" class="qc-nome" type="text" placeholder="nome prodotto">
+            <span class="muted">(la famiglia arriverà dalla ricetta)</span></div>
+          <div class="f-row">
+            <div class="f-campo">
+              <label for="qc-rsigla">Sigla (facoltativa)</label>
+              <input id="qc-rsigla" type="text" placeholder="es. TOR">
+            </div>
+          </div>
+          <div class="f-azioni">
+            <button class="btn sec" id="qc-rprod-annulla">Annulla</button>
+            <button class="btn" id="qc-rprod-crea">Crea prodotto</button>
+          </div>
+        </div>
+      </div>
+      </div>
+      <div class="f-row">
+        <div class="f-campo">
+          <label for="nr-resa-qta">Resa: quantità</label>
+          <input id="nr-resa-qta" type="number" step="any" min="0" placeholder="es. 60" inputmode="decimal">
+        </div>
+        <div class="f-campo">
+          <label for="nr-resa-um">Resa: unità di misura <span id="nr-um" class="um"></span></label>
+          <input id="nr-resa-um" type="text" placeholder="es. pz, kg" autocomplete="off">
+        </div>
+      </div>
+
+    <div class="f-row">
+      <div class="f-campo">
+        <label for="nr-famiglia">Famiglia <span class="req">*</span></label>
+        <div class="combo">
+          <input id="nr-famiglia" type="text" autocomplete="off"
+                 placeholder="Cerca o crea la famiglia (es. Torte)…">
+          <div class="combo-dd" id="dd-fam" hidden></div>
+        </div>
+        <input type="hidden" id="nr-famiglia-id">
+        <div class="qc" id="qc-fam" hidden>
+          <div class="qc-tit">➕ Nuova famiglia: <input id="qc-fam-nome" class="qc-nome" type="text" placeholder="nome famiglia"></div>
+          <div class="f-azioni">
+            <button class="btn sec" id="qc-fam-annulla">Annulla</button>
+            <button class="btn" id="qc-fam-crea">Crea famiglia</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="f-campo">
+      <label for="nr-procedimento">Procedimento (facoltativo)</label>
+      <textarea id="nr-procedimento" rows="3"></textarea>
+    </div>
+
+    <div class="f-campo">
+      <label>Ingredienti <span class="req">*</span></label>
+      <div id="nr-righe"><div class="loading">aggiungi la prima riga…</div></div>
+      <!-- STACCATO dalla tab delle righe e sempre visibile: anche
+           eliminando tutte le righe il ➕ non sparisce mai -->
+      <button class="btn sec" id="nr-aggiungi">+ Aggiungi ingrediente</button>
+    </div>
+
+    <div id="nr-errore" class="f-errore" hidden></div>
+
+    <div class="f-azioni">
+      <button class="btn sec" id="nr-annulla">Annulla</button>
+      <button class="btn" id="nr-salva">Salva ricetta</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= NUOVO INGREDIENTE (anagrafiche) ================= -->
+<!-- RIFIN 57: modale più larga e caselle ALLINEATE A COLONNE (griglia a 4):
+     prima la riga dei 5 campi mischiava larghezze diverse e il bottone
+     "Crea ingrediente" finiva sotto lo schermo -->
+<div class="overlay" id="overlay-anag-ing" hidden>
+  <div class="modal anag">
+    <h2>Nuovo ingrediente</h2>
+    <p class="sub">I dati dell'anagrafica nascono qui: negli arrivi non si richiedono più.</p>
+    <div class="anag-grid">
+      <div class="f-campo span2">
+        <label for="nai-nome">Nome <span class="req">*</span></label>
+        <input id="nai-nome" type="text" placeholder="es. Farina 00" autocomplete="off">
+      </div>
+      <div class="f-campo span2">
+        <label for="nai-denom">Denominazione legale <span class="req">*</span></label>
+        <input id="nai-denom" type="text" placeholder="come sull'etichetta d'acquisto" autocomplete="off">
+        <div class="hint">La dicitura dell'etichetta d'acquisto: finisce nell'etichetta dei prodotti finiti (es. farina 00 → «Farina di grano tenero tipo 00»).</div>
+      </div>
+      <div class="f-campo">
+        <label for="nai-cons">Conservazione <span class="req">*</span></label>
+        <select id="nai-cons">
+          <option value="Frigo">🧊 Frigo</option>
+          <option value="Freezer">❄️ Freezer</option>
+          <option value="Magazzino">📦 Magazzino</option>
+        </select>
+      </div>
+      <div class="f-campo">
+        <label for="nai-um">Unità di misura <span class="req">*</span></label>
+        <input id="nai-um" type="text" placeholder="es. kg, lt">
+      </div>
+      <div class="f-campo">
+        <label for="nai-sigla">Sigla (facoltativa)</label>
+        <input id="nai-sigla" type="text" placeholder="es. FAR">
+      </div>
+      <div class="f-campo">
+        <label for="nai-marca">Marca abituale (facoltativa)</label>
+        <input id="nai-marca" type="text" placeholder="default degli arrivi">
+      </div>
+      <div class="f-campo">
+        <label for="nai-densita">Densità g/ml <span class="muted">(liquidi)</span></label>
+        <input id="nai-densita" type="number" step="0.001" min="0" placeholder="es. 1,03" autocomplete="off">
+        <div class="hint" id="nai-densita-hint">Il ponte peso↔volume: con la densità puoi scrivere i grammi anche su un liquido in litri (500 g di latte = 0,485 lt nello scarico). Trucco da banco: pesa 100 ml, i grammi letti SONO la densità.</div>
+      </div>
+      <div class="f-campo">
+        <label for="nai-semil">Semilavorato</label>
+        <input type="checkbox" id="nai-semil" style="width:auto;transform:scale(1.4);margin-top:4px">
+        <div class="hint">Ingrediente acquistato che è già un semilavorato (es. crema al pistacchio). Solo indicazione: in ricetta entra come tutti gli altri ingredienti.</div>
+      </div>
+      <div class="f-campo">
+        <label for="nai-nontracc">Non tracciato</label>
+        <input type="checkbox" id="nai-nontracc" style="width:auto;transform:scale(1.4);margin-top:4px">
+        <div class="hint">RIFIN 65: si consuma SENZA lotto (sale, acqua, lievito padre): niente arrivi, niente magazzino; nel verbale basta la quantità usata.</div>
+      </div>
+      <div class="f-campo span2">
+        <label for="nai-note">Note (facoltative)</label>
+        <input id="nai-note" type="text">
+      </div>
+      <div class="f-campo span4">
+        <label>Allergeni <span class="muted">(clic per attivare/disattivare)</span></label>
+        <div id="nai-chips" class="chips"></div>
+        <div class="hint">I 14 allergeni obbligatori da etichetta (Reg. UE 1169/2011). I prodotti di laboratorio li ereditano dalla ricetta.</div>
+      </div>
+    </div>
+    <div id="nai-errore" class="f-errore" hidden></div>
+    <div class="f-azioni">
+      <button class="btn sec" id="nai-annulla">Annulla</button>
+      <button class="btn" id="nai-salva">Crea ingrediente</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= NUOVO FORNITORE (anagrafiche) ================= -->
+<div class="overlay" id="overlay-anag-for" hidden>
+  <div class="modal">
+    <h2>Nuovo fornitore</h2>
+    <p class="sub">I contatti nascono qui: nell'arrivo si sceglie soltanto.</p>
+    <div class="f-row">
+      <div class="f-campo">
+        <label for="naf-nome">Ragione sociale <span class="req">*</span></label>
+        <input id="naf-nome" type="text" placeholder="es. Caseificio Valle" autocomplete="off">
+      </div>
+      <div class="f-campo">
+        <label for="naf-piva">Partita IVA (facoltativa)</label>
+        <input id="naf-piva" type="text" class="mono">
+      </div>
+    </div>
+    <div class="f-row">
+      <div class="f-campo">
+        <label for="naf-tel">Telefono (facoltativo)</label>
+        <input id="naf-tel" type="text">
+      </div>
+      <div class="f-campo">
+        <label for="naf-email">Email (facoltativa)</label>
+        <input id="naf-email" type="text">
+      </div>
+    </div>
+    <div class="f-campo">
+      <label for="naf-note">Note (facoltative)</label>
+      <input id="naf-note" type="text">
+    </div>
+    <div id="naf-errore" class="f-errore" hidden></div>
+    <div class="f-azioni">
+      <button class="btn sec" id="naf-annulla">Annulla</button>
+      <button class="btn" id="naf-salva">Crea fornitore</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= NUOVO PRODOTTO LAB (anagrafiche) ================= -->
+<div class="overlay" id="overlay-anag-pro" hidden>
+  <div class="modal">
+    <h2>Nuovo prodotto di laboratorio</h2>
+    <p class="sub">L'anagrafica nasce qui e la ricetta subito dopo: il prodotto esiste attraverso la sua ricetta (il master).</p>
+    <div class="f-row">
+      <div class="f-campo">
+        <label for="nap-nome">Nome <span class="req">*</span></label>
+        <input id="nap-nome" type="text" placeholder="es. Bignè" autocomplete="off">
+      </div>
+      <div class="f-campo">
+        <label for="nap-sigla">Sigla (facoltativa)</label>
+        <input id="nap-sigla" type="text" placeholder="per il codice lotto, es. BGN">
+      </div>
+    </div>
+    <div id="nap-errore" class="f-errore" hidden></div>
+    <div class="f-azioni">
+      <button class="btn sec" id="nap-annulla">Annulla</button>
+      <button class="btn" id="nap-salva">Crea e apri la ricetta</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= DENSITÀ TIPICHE (anagrafiche, RIFIN 52) ================= -->
+<div class="overlay" id="overlay-anag-dens" hidden>
+  <div class="modal">
+    <h2>💧 Densità tipiche</h2>
+    <p class="sub">Il catalogo che suggerisce la densità quando crei un ingrediente. Le tue voci vincono sulle predefinite; il suggerimento resta modificabile in ogni scheda.</p>
+    <div class="dens-lista" id="dens-lista"><div class="loading">carico i dati…</div></div>
+    <div class="f-row">
+      <div class="f-campo">
+        <label for="dens-parola">Parola del nome <span class="req">*</span></label>
+        <input id="dens-parola" type="text" placeholder="es. latte, pasta di nocciole" autocomplete="off">
+        <div class="hint">Una o più parole: «Latte di riso» suggerisce 1,04 a ogni ingrediente che le contiene. La stessa parola si aggiorna, non si duplica.</div>
+      </div>
+      <div class="f-campo">
+        <label for="dens-val">Densità g/ml <span class="req">*</span></label>
+        <input id="dens-val" type="number" step="0.001" min="0" placeholder="es. 1,04" autocomplete="off">
+      </div>
+    </div>
+    <div id="dens-errore" class="f-errore" hidden></div>
+    <div class="f-azioni">
+      <button class="btn sec" id="dens-chiudi">Chiudi</button>
+      <button class="btn" id="dens-aggiungi">Aggiungi</button>
+    </div>
+  </div>
+</div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

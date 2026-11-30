@@ -1,0 +1,30 @@
+REGISTRO LOTTI - PORTATILE LINUX
+================================
+
+AVVIO
+  Da terminale, dentro questa cartella:
+      ./RegistroLotti.sh
+  (su GNOME il doppio clic sugli .sh spesso non fa nulla: usa il terminale)
+
+PREREQUISITI (una volta sola, su Fedora)
+  - python3 (gia' su Fedora)
+  - backend GTK di pywebview:
+        sudo dnf install python3-gobject webkit2gtk4.1
+    (su Fedora Workstation di solito sono gia' presenti)
+
+DOVE STANNO I DATI
+  Il DB nasce da solo in  data/registro-lotti.db  al primo avvio.
+  E' SEPARATO dal DB del repo e dal DB della portatile Windows.
+  Fare un backup = copiare la cartella data/.
+
+AGGIORNARE L'APP
+  Rilancia dal repo:  sh portatile/build_portatile_linux.sh
+  (i dati in data/ non si toccano; per una build veloce senza rete:
+   sh portatile/build_portatile_linux.sh --senza-pip)
+
+NON PARTE / FINESTRA VUOTA
+  1. Lancia da terminale e leggi l'errore:  ./RegistroLotti.sh
+  2. "cannot import name gi" o finestra non si apre:
+     manca il backend GTK, vedi PREREQUISITI sopra.
+  3. Per controllare le librerie vendute:
+     PYTHONPATH=$PWD/lib/site-packages python3 -c "import fastapi, uvicorn, webview"

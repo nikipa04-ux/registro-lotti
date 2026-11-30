@@ -1,0 +1,109 @@
+"""Connessione al database SQLite.
+
+Regola architetturale: la UI non tocca MAI il DB direttamente, passa sempre
+dalla logica. Ogni richiesta apre la propria connessione (v0.1 monoutente:
+nessun pool necessario), il file vive in data/ (fuori da git).
+"""
+import sqlite3
+from pathlib import Path
+
+BASE = Path(__file__).resolve().parent.parent
+DB_PATH = BASE / "data" / "registro-lotti.db"
+SCHEMA = Path(__file__).resolve().parent / "schema.sql"
+
+
+def connessione(db_path=None):
+    """Apre una connessione con foreign keys attive e righe dizionario."""
+    conn = sqlite3.connect(db_path or DB_PATH)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    return conn
+
+
+def garantisci_colonna(conn, tabella, colonna, definizione):
+    """Migrazione idempotente dei DB esistenti: aggiunge la colonna se manca.
+
+    Il CREATE TABLE IF NOT EXISTS non tocca le tabelle già presenti, quindi
+    le colonne nate dopo la prima versione si aggiungono qui, a ogni start.
+    """
+    colonne = [r["name"] for r in conn.execute(f"PRAGMA table_info({tabella})")]
+    if colonna not in colonne:
+        conn.execute(f"ALTER TABLE {tabella} ADD COLUMN {colonna} {definizione}")
+
+
+def inizializza(db_path=None):
+    """Crea il DB e lo schema se non esistono. Idempotente.
+
+    Migra anche i DB creati prima di ogni nuova colonna: l'app si aggiorna
+    da sola al riavvio, senza perdere i dati registrati.
+    """
+    percorso = Path(db_path or DB_PATH)
+    percorso.parent.mkdir(parents=True, exist_ok=True)
+    conn = connessione(percorso)
+    with open(SCHEMA, encoding="utf-8") as f:
+        conn.executescript(f.read())
+    _migra_consumi(conn)
+    garantisci_colonna(conn, "lotti_interni", "ricetta_modificata",
+                       "INTEGER NOT NULL DEFAULT 0")
+    garantisci_colonna(conn, "lotti_interni", "um_prodotta", "TEXT")
+    garantisci_colonna(conn, "lotti_ingresso", "data_esaurimento", "TEXT")
+    garantisci_colonna(conn, "lotti_ingresso", "residua_pre_azzeramento", "REAL")
+    garantisci_colonna(conn, "lotti_ingresso", "nota", "TEXT")
+    garantisci_colonna(conn, "prodotti", "densita", "REAL")
+    garantisci_colonna(conn, "prodotti", "semilaborato",
+                       "INTEGER NOT NULL DEFAULT 0")   # RIFIN 58: ingrediente semilavorato
+    garantisci_colonna(conn, "prodotti", "non_tracciato",
+                       "INTEGER NOT NULL DEFAULT 0")   # RIFIN 65: si consuma senza lotto
+    garantisci_colonna(conn, "ricette_righe", "um_scritta", "TEXT")
+    garantisci_colonna(conn, "ricette_righe", "facoltativa",
+                       "INTEGER NOT NULL DEFAULT 0")   # RIFIN 56: righe semilavorato facoltative
+    popola_unita_misura(conn)
+    conn.commit()
+    return conn
+
+
+def _migra_consumi(conn):
+    """RIFIN 65: la tabella consumi di un DB già in uso nasceva con il
+    CHECK (origine IN ('ingresso','interno')) e lotto_origine_id NOT NULL:
+    SQLite non può allargare un CHECK, quindi la tabella si RICREA e le
+    righe esistenti si copiano una per una (l'origine 'non_tracciato' e
+    la colonna prodotto_id servono ai consumi senza lotto: sale, acqua).
+    Idempotente: se prodotto_id c'è già, non fa nulla.
+    """
+    colonne = [r["name"] for r in conn.execute("PRAGMA table_info(consumi)")]
+    if not colonne or "prodotto_id" in colonne:
+        return
+    conn.executescript("""
+        CREATE TABLE consumi_rif65 (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            lotto_interno_id INTEGER NOT NULL REFERENCES lotti_interni(id),
+            origine TEXT NOT NULL CHECK (origine IN ('ingresso', 'interno', 'non_tracciato')),
+            lotto_origine_id INTEGER,
+            prodotto_id INTEGER REFERENCES prodotti(id),
+            quantita_usata REAL,
+            UNIQUE (lotto_interno_id, origine, lotto_origine_id)
+        );
+        INSERT INTO consumi_rif65 (id, lotto_interno_id, origine,
+                                   lotto_origine_id, quantita_usata)
+            SELECT id, lotto_interno_id, origine, lotto_origine_id,
+                   quantita_usata FROM consumi;
+        DROP TABLE consumi;
+        ALTER TABLE consumi_rif65 RENAME TO consumi;
+    """)
+
+
+def popola_unita_misura(conn):
+    """Anagrafica delle u.m. (RIFIN 34): seed AUTOPOPOLANTE, a ogni avvio.
+
+    Le 4 di sistema + le u.m. già usate dai prodotti. Idempotente:
+    INSERT OR IGNORE non tocca mai le u.m. aggiunte o rinominate
+    dall'utente (e i DB nati prima ci arrivano da soli).
+    """
+    for um in ("g", "kg", "ml", "lt"):
+        conn.execute("INSERT OR IGNORE INTO unita_misura (nome) VALUES (?)", (um,))
+    for r in conn.execute(
+        "SELECT DISTINCT unita_misura FROM prodotti "
+        "WHERE unita_misura IS NOT NULL AND TRIM(unita_misura) != ''"
+    ).fetchall():
+        conn.execute("INSERT OR IGNORE INTO unita_misura (nome) VALUES (?)",
+                     (r["unita_misura"].strip(),))

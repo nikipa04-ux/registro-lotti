@@ -21,10 +21,14 @@ echo === Registro Lotti - pacchetto portabile senza exe ===
 echo.
 
 REM --- 1. venv di build con Python 3.13, come per l'exe
-py -3.13 --version >nul 2>&1
-if errorlevel 1 goto NO313
+REM Nessun py -3.13 --version preventivo: il gestore py del
+REM Microsoft Store risponde OK anche senza runtime installato.
+REM Si tenta la venv e si verifica l'ARTEFATTO: python.exe esiste.
 set PY=.venv-build\Scripts\python.exe
-if not exist "%PY%" goto CREA_VENV
+if exist "%PY%" goto VENV_GIA_OK
+goto CREA_VENV
+
+:VENV_GIA_OK
 "%PY%" -V | find " 3.13." >nul
 if errorlevel 1 goto CREA_VENV
 goto VENV_OK
@@ -33,7 +37,7 @@ goto VENV_OK
 echo Creo/ricreo la venv di build con Python 3.13 ...
 if exist ".venv-build" rmdir /s /q .venv-build
 py -3.13 -m venv .venv-build
-if not exist "%PY%" goto VENV_FALLITA
+if not exist "%PY%" goto MANCA_313
 
 :VENV_OK
 echo Ambiente di build: OK
@@ -130,13 +134,34 @@ echo.
 pause
 exit /b 0
 
-:NO313
-echo [ERRORE] Python 3.13 non trovato: apri cmd e lancia: py install 3.13
-echo Installa anche il launcher py se manca: vedi README-PORTATILE.md
+:MANCA_313
+echo Python 3.13 non trovato su questo PC.
+echo Provo a installarlo automaticamente con winget: puo' volerci qualche minuto.
+echo Se Windows chiede i permessi, conferma.
+echo.
+where winget >nul 2>&1
+if errorlevel 1 goto NO_WINGET
+winget install -e --id Python.Python.3.13 --accept-source-agreements --accept-package-agreements
+echo.
+echo Creo la venv di build con Python 3.13 ...
+if exist ".venv-build" rmdir /s /q .venv-build
+py -3.13 -m venv .venv-build
+if not exist "%PY%" goto INSTALL_FALLITO
+echo Python 3.13 installato: riprendo la build.
+goto VENV_OK
+
+:NO_WINGET
+echo [ERRORE] winget non c'e' su questo PC: installazione automatica impossibile.
+echo Installa Python 3.13 a mano: https://www.python.org/downloads/
+echo Scegli l'installer Windows 64-bit e lascia spuntato py launcher.
+echo Poi rilancia questo bat.
 goto FINE_ERRORE
 
-:VENV_FALLITA
-echo [ERRORE] La venv di build non e' stata creata.
+:INSTALL_FALLITO
+echo [ERRORE] Python 3.13 ancora assente dopo il tentativo automatico.
+echo Caso 1: installalo a mano da https://www.python.org/downloads/
+echo Caso 2: se c'e' il gestore py del Microsoft Store apri cmd e lancia py install 3.13
+echo Caso 3: chiudi i vecchi python.exe dal Task Manager e rilancia questo bat.
 goto FINE_ERRORE
 
 :LIB_FALLITE
