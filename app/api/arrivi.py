@@ -121,6 +121,24 @@ def crea_arrivo(dati: NuovoArrivo):
         return lotto
 
 
+@router.put("/{arrivo_id}")
+def modifica(arrivo_id: int, dati: NuovoArrivo):
+    """MODIFICA un lotto in ingresso già registrato (RIFIN 74): anche quelli
+    già in magazzino, o già in un verbale di produzione, si correggono senza
+    rifare l'arrivo. Le regole (residua ricalcolata dai consumi, quantità
+    congelata sui lotti azzerati, duplicati) vivono in app/logic/arrivi.py.
+    """
+    from ..logic.arrivi import modifica_arrivo
+
+    with connessione() as conn:
+        try:
+            lotto = modifica_arrivo(conn, arrivo_id, dati.model_dump())
+        except ErroreArrivo as e:
+            raise HTTPException(422, str(e))
+        conn.commit()
+        return lotto
+
+
 @router.delete("/{arrivo_id}", status_code=204)
 def elimina(arrivo_id: int):
     """Eliminazione protetta: rifiutata se il lotto ha consumi."""

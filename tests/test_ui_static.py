@@ -124,3 +124,13 @@ def test_nessuna_costante_maiuscola_usata_ma_non_dichiarata():
     assert not mancanti, (
         "Costanti MAIUSCOLE usate ma mai dichiarate: " + ", ".join(mancanti)
     )
+
+
+def test_modifica_arrivi_wired_nellui():
+    """RIFIN 74: il dettaglio del lotto in ingresso ha il pulsante Modifica
+    collegato alla modale precompilata, e il salvataggio distingue nuovo
+    (POST) da modifica (PUT sull'id)."""
+    assert 'id="arr-modifica"' in JS, "manca il pulsante Modifica nel dettaglio arrivo"
+    assert "apriFormArrivo(l)" in JS, "il pulsante non apre la modale precompilata"
+    assert 'id="na-titolo"' in HTML, "il titolo della modale deve essere dinamico"
+    assert '"PUT"' in JS, "salvaArrivo non distingue la modifica (PUT)"

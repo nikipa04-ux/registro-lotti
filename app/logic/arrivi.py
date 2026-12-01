@@ -23,14 +23,28 @@ def _data_iso(testo, campo):
         raise ErroreArrivo(f"Data di {campo} non valida: serve il formato AAAA-MM-GG")
 
 
-def registra_arrivo(conn, dati):
-    """Valida e registra un lotto in ingresso, immettendolo in magazzino.
+def _riga_arrivo(conn, arrivo_id):
+    """La riga del lotto con nome prodotto, um e fornitore (forma comune a
+    registra e modifica: la UI la mostra nel messaggio di conferma)."""
+    riga = conn.execute(
+        "SELECT li.*, p.nome AS prodotto, p.unita_misura AS um, f.nome AS fornitore "
+        "FROM lotti_ingresso li "
+        "JOIN prodotti p ON p.id = li.prodotto_id "
+        "JOIN fornitori f ON f.id = li.fornitore_id "
+        "WHERE li.id = ?",
+        (arrivo_id,),
+    ).fetchone()
+    return dict(riga)
 
-    dati: dict con prodotto_id, fornitore_id, codice_lotto, data_arrivo,
-          data_scadenza (ISO), quantita; facoltativi marca, prezzo_unitario,
-          iva, nota (descrittiva di QUESTA consegna, RIFIN 55).
-    Ritorna il dict della riga inserita (con nome prodotto, um e fornitore).
-    Solleva ErroreArrivo con messaggio pronto per l'utente se l'input è respinto.
+
+def _valida_arrivo(conn, dati, escludi_id=None):
+    """Valida i dati di un arrivo, nuovo o in modifica (RIFIN 74): le regole
+    sono le stesse; la modifica si porta dietro il suo id così il controllo
+    dei duplicati non inciampa nella riga stessa.
+
+    Ritorna il dict NORMALIZZATO: prodotto_id, fornitore_id, codice,
+    data_arrivo, data_scadenza, quantita, marca, prezzo_unitario, iva, nota.
+    Solleva ErroreArrivo con messaggio pronto per l'utente se respinto.
     """
     prodotto_id = dati.get("prodotto_id")
     fornitore_id = dati.get("fornitore_id")
@@ -71,8 +85,9 @@ def registra_arrivo(conn, dati):
 
     duplicato = conn.execute(
         "SELECT COUNT(*) AS n FROM lotti_ingresso "
-        "WHERE prodotto_id = ? AND codice_lotto = ? AND fornitore_id = ?",
-        (prodotto_id, codice, fornitore_id),
+        "WHERE prodotto_id = ? AND codice_lotto = ? AND fornitore_id = ? "
+        "AND id != ?",
+        (prodotto_id, codice, fornitore_id, escludi_id or 0),
     ).fetchone()["n"]
     if duplicato:
         raise ErroreArrivo(
@@ -83,24 +98,98 @@ def registra_arrivo(conn, dati):
     # La marca del lotto consegnato vince; se manca, quella abituale dell'anagrafica
     marca = (dati.get("marca") or "").strip() or prodotto["marca"]
 
+    return {
+        "prodotto_id": prodotto_id,
+        "fornitore_id": fornitore_id,
+        "codice": codice,
+        "data_arrivo": data_arrivo,
+        "data_scadenza": data_scadenza,
+        "quantita": quantita,
+        "marca": marca,
+        "prezzo_unitario": dati.get("prezzo_unitario"),
+        "iva": dati.get("iva"),
+        "nota": (dati.get("nota") or "").strip() or None,
+    }
+
+
+def registra_arrivo(conn, dati):
+    """Valida e registra un lotto in ingresso, immettendolo in magazzino.
+
+    dati: dict con prodotto_id, fornitore_id, codice_lotto, data_arrivo,
+          data_scadenza (ISO), quantita; facoltativi marca, prezzo_unitario,
+          iva, nota (descrittiva di QUESTA consegna, RIFIN 55).
+    Ritorna il dict della riga inserita (con nome prodotto, um e fornitore).
+    Solleva ErroreArrivo con messaggio pronto per l'utente se l'input è respinto.
+    """
+    v = _valida_arrivo(conn, dati)
     cur = conn.execute(
         "INSERT INTO lotti_ingresso "
         "(prodotto_id, fornitore_id, marca, codice_lotto, data_arrivo, "
         " data_scadenza, quantita, quantita_residua, prezzo_unitario, iva, nota) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (prodotto_id, fornitore_id, marca, codice, data_arrivo, data_scadenza,
-         quantita, quantita, dati.get("prezzo_unitario"), dati.get("iva"),
-         (dati.get("nota") or "").strip() or None),
+        (v["prodotto_id"], v["fornitore_id"], v["marca"], v["codice"],
+         v["data_arrivo"], v["data_scadenza"], v["quantita"], v["quantita"],
+         v["prezzo_unitario"], v["iva"], v["nota"]),
     )
-    riga = conn.execute(
-        "SELECT li.*, p.nome AS prodotto, p.unita_misura AS um, f.nome AS fornitore "
-        "FROM lotti_ingresso li "
-        "JOIN prodotti p ON p.id = li.prodotto_id "
-        "JOIN fornitori f ON f.id = li.fornitore_id "
-        "WHERE li.id = ?",
-        (cur.lastrowid,),
+    return _riga_arrivo(conn, cur.lastrowid)
+
+
+def modifica_arrivo(conn, arrivo_id, dati):
+    """MODIFICA un lotto in ingresso già registrato (RIFIN 74): anche i dati
+    scritti ieri si correggono oggi, senza rifare l'arrivo da capo.
+
+    Le regole della registrazione restano tutte (_valida_arrivo, con
+    escludi_id: il codice può restare il suo senza farsi accusare di
+    duplicato). La scelta di progetto è la massima editabilità: anche
+    l'ingrediente si cambia se il lotto è già in un verbale. Le uniche
+    difese sono sulle parti che il magazzino ha già scaricato:
+      - la residua NON si scrive: si RICALCOLA come quantità meno i
+        consumi già nei verbali; se la quantità scende sotto il consumo
+        fatto, l'input è respinto (la residua non va sotto zero);
+      - un lotto AZZERATO a mano tiene la quantità congelata (residua a
+        zero e la sua foto rimarrebbero indietro): prima ripristina, poi
+        correggi la quantità; gli altri campi si toccano subito.
+    """
+    lotto = conn.execute(
+        "SELECT * FROM lotti_ingresso WHERE id = ?", (arrivo_id,)
     ).fetchone()
-    return dict(riga)
+    if not lotto:
+        raise ErroreArrivo("Lotto in arrivo inesistente")
+
+    v = _valida_arrivo(conn, dati, escludi_id=arrivo_id)
+
+    consumati = conn.execute(
+        "SELECT COALESCE(SUM(quantita_usata), 0) AS n FROM consumi "
+        "WHERE origine = 'ingresso' AND lotto_origine_id = ?",
+        (arrivo_id,),
+    ).fetchone()["n"]
+    if v["quantita"] < consumati:
+        raise ErroreArrivo(
+            f'Quantità {v["quantita"]} sotto i {consumati} già consumati in '
+            "produzione: la residua non può andare sotto zero"
+        )
+
+    azzerato = lotto["data_esaurimento"] is not None
+    if azzerato and v["quantita"] != lotto["quantita"]:
+        raise ErroreArrivo(
+            "Lotto azzerato a mano: prima Ripristina la residua, poi correggi "
+            "la quantità (la residua congelata e la sua foto rimarrebbero "
+            "indietro)"
+        )
+    # lotto azzerato: la residua resta congelata a zero con la sua foto;
+    # altrimenti la residua è la quantità corretta meno i consumi veri
+    residua = lotto["quantita_residua"] if azzerato else v["quantita"] - consumati
+
+    conn.execute(
+        "UPDATE lotti_ingresso SET prodotto_id = ?, fornitore_id = ?, "
+        "marca = ?, codice_lotto = ?, data_arrivo = ?, data_scadenza = ?, "
+        "quantita = ?, quantita_residua = ?, prezzo_unitario = ?, iva = ?, "
+        "nota = ? WHERE id = ?",
+        (v["prodotto_id"], v["fornitore_id"], v["marca"], v["codice"],
+         v["data_arrivo"], v["data_scadenza"], v["quantita"], residua,
+         v["prezzo_unitario"], v["iva"], v["nota"], arrivo_id),
+    )
+    return _riga_arrivo(conn, arrivo_id)
 
 
 def elimina_arrivo(conn, arrivo_id):

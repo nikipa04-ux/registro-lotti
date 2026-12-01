@@ -246,7 +246,9 @@ async function apriDettaglioArrivo(id) {
           " → " + eur(l.totale_iva) + "</b></div>" : "") +
       "<h2 style='margin-top:14px'>Usato in</h2>" + usato +
       "<div class='f-azioni'>" +
+      '<button class="btn sec mini" id="arr-modifica">✏️ Modifica</button>' +
       '<button class="btn sec mini rosso" id="arr-elimina">🗑 Elimina</button></div>';
+    $("arr-modifica").addEventListener("click", () => apriFormArrivo(l));
     $("arr-elimina").addEventListener("click", async () => {
       // eliminazione protetta: rifiutata se il lotto è già in un verbale di produzione
       if (!confirm("Eliminare l'arrivo " + l.codice_lotto + " (" + l.prodotto +
@@ -361,7 +363,12 @@ document.addEventListener("mousedown", (e) => {
 
 /* --------- Form nuovo arrivo (le regole sono del server) -------- */
 
-function apriFormArrivo() {
+let ARRIVO_IN_EDIT = null;   // id del lotto quando si MODIFICA, null se nuovo (RIFIN 74)
+
+function apriFormArrivo(l = null) {
+  // l = dettaglio del lotto (modifica) oppure null (nuovo arrivo):
+  // stessa modale, stessi controlli, come fa la pagina ricette
+  ARRIVO_IN_EDIT = l ? l.id : null;
   $("overlay-arrivo").hidden = false;
   $("na-errore").hidden = true;
   $("qc-prod").hidden = true;
@@ -370,6 +377,27 @@ function apriFormArrivo() {
   ["na-prodotto-id", "na-fornitore-id"].forEach(id => $(id).value = "");
   $("hint-prod").hidden = true;
   $("na-um").textContent = "";
+  if (l) {
+    $("na-titolo").textContent = "Modifica arrivo";
+    $("na-salva").textContent = "Salva modifiche";
+    $("na-prodotto-id").value = String(l.prodotto_id);
+    $("na-prodotto").value = l.prodotto;
+    $("na-fornitore-id").value = String(l.fornitore_id);
+    $("na-fornitore").value = l.fornitore;
+    $("na-um").textContent = l.um ? "(" + l.um + ")" : "";
+    $("na-marca").value = l.marca || "";
+    $("na-lotto").value = l.codice_lotto;
+    $("na-arrivo").value = l.data_arrivo;
+    $("na-scadenza").value = l.data_scadenza;
+    $("na-quantita").value = l.quantita;
+    $("na-prezzo").value = l.prezzo_unitario != null ? l.prezzo_unitario : "";
+    $("na-iva").value = l.iva != null ? l.iva : "";
+    $("na-nota").value = l.nota || "";
+    $("na-lotto").focus();
+    return;
+  }
+  $("na-titolo").textContent = "Nuovo arrivo";
+  $("na-salva").textContent = "Salva arrivo";
   $("na-arrivo").value = OGGI;      // default: oggi, come lo vede il server
   ["na-scadenza", "na-quantita", "na-prezzo", "na-iva", "na-nota"].forEach(id => $(id).value = "");
   $("na-prodotto").focus();
@@ -377,7 +405,7 @@ function apriFormArrivo() {
 
 function chiudiFormArrivo() { $("overlay-arrivo").hidden = true; }
 
-$("btn-nuovo-arrivo").addEventListener("click", apriFormArrivo);
+$("btn-nuovo-arrivo").addEventListener("click", () => apriFormArrivo());
 $("btn-nuovo-arrivo-dash").addEventListener("click", () => { mostraSezione("arrivi"); apriFormArrivo(); });
 $("na-annulla").addEventListener("click", chiudiFormArrivo);
 $("overlay-arrivo").addEventListener("click", (e) => { if (e.target === e.currentTarget) chiudiFormArrivo(); });
@@ -560,9 +588,10 @@ async function salvaArrivo() {
   if (!quantita || quantita <= 0) return mostraErroreForm("La quantità deve essere maggiore di zero.");
 
   $("na-salva").disabled = true;
+  const inEdit = ARRIVO_IN_EDIT;   // RIFIN 74: PUT sull'id se si modifica
   try {
-    const risposta = await fetch("/api/arrivi", {
-      method: "POST",
+    const risposta = await fetch(inEdit ? "/api/arrivi/" + inEdit : "/api/arrivi", {
+      method: inEdit ? "PUT" : "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         prodotto_id: Number($("na-prodotto-id").value),
@@ -583,7 +612,14 @@ async function salvaArrivo() {
       return mostraErroreForm(msg);
     }
     chiudiFormArrivo();
-    flashArrivi("Lotto " + corpo.codice_lotto + " di " + corpo.prodotto + " registrato: ora è in magazzino.");
+    ARRIVO_IN_EDIT = null;
+    if (inEdit) {
+      flashArrivi("Arrivo " + corpo.codice_lotto + " di " + corpo.prodotto + " modificato.");
+      apriDettaglioArrivo(inEdit);   // il dettaglio mostra i dati freschi
+      sezioniCaricate.dashboard = false;   // quantità o scadenza corrette
+    } else {
+      flashArrivi("Lotto " + corpo.codice_lotto + " di " + corpo.prodotto + " registrato: ora è in magazzino.");
+    }
     caricaArrivi();
     sezioniCaricate.magazzino = false;   // la giacenza è cambiata
     sezioniCaricate.scadenze = false;
