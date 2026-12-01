@@ -343,3 +343,21 @@ def test_riga_stesso_gruppo_si_converte_e_si_ricorda(conn):
     assert abs(riga_latte["quantita"] - 0.5) < 1e-9
     assert riga_latte["um_scritta"] == "ml"
     assert abs(riga_latte["dose_qta"] - 500) < 1e-9
+
+
+def test_payload_del_modello_api_um_e_facoltativa_null(conn):
+    # RIFIN 69: il CONTRATTO col modello pydantic di app/api/ricette.py.
+    # La UI manda 'um' per le righe scritte in un'altra u.m. e facoltativa
+    # NULL per le righe normali: il modello (um: str | None, facoltativa:
+    # bool | None) ora accetta tutto e la logica scrive um_scritta e 0.
+    r = salva_ricetta(conn, _bigne(righe=[
+        {"ingrediente_id": 1, "quantita": 500, "um": "ml", "facoltativa": None},
+        {"ingrediente_id": 2, "quantita": 0.5, "um": None, "facoltativa": None},
+    ]))
+    ml = [x for x in r["righe"] if x["ingrediente_id"] == 1][0]
+    assert ml["um_scritta"] == "ml"
+    assert abs(ml["dose_qta"] - 500) < 1e-9   # il laboratorio rilegge i suoi ml
+    riga = conn.execute(
+        "SELECT facoltativa FROM ricette_righe WHERE ingrediente_id = 2"
+    ).fetchone()
+    assert riga["facoltativa"] == 0

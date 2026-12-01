@@ -415,3 +415,7 @@ td.td-scad { white-space: nowrap; min-width: 140px; }
   margin: 0 0 10px; padding: 7px 10px; font-size: 13.5px;
   border: 1px solid var(--line); border-radius: 8px; }
 #sez-scadenze input[type="search"]:focus { outline: 2px solid var(--brand); border-color: var(--brand); }
+
+/* RIFIN 71: il campo di ricerca ingrediente dentro le righe
+   (ricetta e aggiunte produzioni) occupa lo spazio del vecchio select */
+.riga-testa .combo { flex: 1; min-width: 200px; }

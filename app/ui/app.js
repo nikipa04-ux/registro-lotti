@@ -9,6 +9,17 @@ const esc = (s) => String(s).replace(/[&<>"']/g, c =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmt = (n) => Number(n).toLocaleString("it-IT", { maximumFractionDigits: 3 });
 const eur = (n) => n == null ? "—" : n.toFixed(2).replace(".", ",") + "\u00A0€";
+/* RIFIN 73: il ✕ dei pulsanti "escludi riga" in produzione. La costante
+   X era GIÀ USATA dalle righe non tracciate di RIFIN 65 ma mai dichiarata:
+   ogni proposta con una riga non tracciata moriva con "X is not defined". */
+const X = "✕";
+/* RIFIN 70: ogni "Il server non risponde" dice anche il MOTIVO vero.
+   "Failed to fetch" = server non raggiungibile (avvia.bat / RegistroLotti.bat
+   non partiti, o finestra di un'istanza gia' chiusa); "Unexpected end of
+   JSON input" = risposta senza corpo; il resto = l'eccezione reale. */
+function motivoErrore(e) {
+  return e && e.message ? " (" + e.message + ")" : "";
+}
 
 // Oggi, come lo conosce il SERVER (non l'orologio del browser)
 let OGGI = new Date().toISOString().slice(0, 10);
@@ -121,7 +132,7 @@ async function avviaArrivi() {
   try {
     await caricaAnagrafiche();
   } catch (e) {
-    $("tabella-arrivi").innerHTML = '<div class="loading">Il server non risponde.</div>';
+    $("tabella-arrivi").innerHTML = '<div class="loading">Il server non risponde' + motivoErrore(e) + '</div>';
     return;
   }
   popolaFiltriArrivi();
@@ -184,7 +195,7 @@ async function caricaArrivi() {
     if (!risposta.ok) throw new Error("HTTP " + risposta.status);
     renderArrivi(await risposta.json());
   } catch (e) {
-    $("tabella-arrivi").innerHTML = '<div class="loading">Il server non risponde.</div>';
+    $("tabella-arrivi").innerHTML = '<div class="loading">Il server non risponde' + motivoErrore(e) + '</div>';
   }
 }
 
@@ -440,7 +451,7 @@ async function creaUmDaQc(nome) {
     $("qc-um").value = corpo.nome;
     $("qc-um-id").value = String(corpo.id);
   } catch (e) {
-    mostraErroreForm("Il server non risponde.");
+    mostraErroreForm("Il server non risponde" + motivoErrore(e));
   }
 }
 
@@ -509,7 +520,7 @@ async function creaIngredienteRapido() {
     flashArrivi('Ingrediente "' + corpo.nome + '" creato in anagrafica' +
       (corpo.densita ? " (densità " + corpo.densita + " g/ml)" : "") + ".");
   } catch (e) {
-    mostraErroreForm("Il server non risponde.");
+    mostraErroreForm("Il server non risponde" + motivoErrore(e));
   }
 }
 
@@ -531,7 +542,7 @@ async function creaFornitoreRapido() {
     $("qc-forn").hidden = true;
     flashArrivi('Fornitore "' + corpo.nome + '" creato in anagrafica.');
   } catch (e) {
-    mostraErroreForm("Il server non risponde.");
+    mostraErroreForm("Il server non risponde" + motivoErrore(e));
   }
 }
 
@@ -577,7 +588,7 @@ async function salvaArrivo() {
     sezioniCaricate.magazzino = false;   // la giacenza è cambiata
     sezioniCaricate.scadenze = false;
   } catch (e) {
-    mostraErroreForm("Il server non risponde.");
+    mostraErroreForm("Il server non risponde" + motivoErrore(e));
   } finally {
     $("na-salva").disabled = false;
   }
@@ -615,7 +626,7 @@ async function caricaScadenze() {
   } catch (e) {
     $("tabella-scad-ing").innerHTML = "";
     $("tabella-scad-pro").innerHTML =
-      '<div class="loading">Il server non risponde.</div>';
+      '<div class="loading">Il server non risponde' + motivoErrore(e) + '</div>';
   }
 }
 
@@ -713,7 +724,7 @@ async function caricaMagazzino() {
   } catch (e) {
     $("mag-da-ordinare").innerHTML = "";
     $("tabella-magazzino").innerHTML =
-      '<div class="loading">Il server non risponde.</div>';
+      '<div class="loading">Il server non risponde' + motivoErrore(e) + '</div>';
   }
 }
 
@@ -1097,7 +1108,7 @@ async function avviaProduzioni() {
       famiglia: x.famiglia, unita_misura: x.um,
     }));
   } catch (e) {
-    $("tabella-produzioni").innerHTML = '<div class="loading">Il server non risponde.</div>';
+    $("tabella-produzioni").innerHTML = '<div class="loading">Il server non risponde' + motivoErrore(e) + '</div>';
     return;
   }
   caricaProduzioni();
@@ -1135,7 +1146,7 @@ async function caricaProduzioni() {
     if (!risposta.ok) throw new Error("HTTP " + risposta.status);
     renderProduzioni(await risposta.json());
   } catch (e) {
-    $("tabella-produzioni").innerHTML = '<div class="loading">Il server non risponde.</div>';
+    $("tabella-produzioni").innerHTML = '<div class="loading">Il server non risponde' + motivoErrore(e) + '</div>';
   }
 }
 
@@ -1340,7 +1351,7 @@ async function creaUmDaProduzione(nome) {
     $("np-qta-um-id").value = String(corpo.id);
     cambiaUmQta(corpo.nome);
   } catch (e) {
-    mostraErroreProduzione("Il server non risponde.");
+    mostraErroreProduzione("Il server non risponde" + motivoErrore(e));
   }
 }
 
@@ -1430,7 +1441,7 @@ $("qc-npprod-crea").addEventListener("click", async () => {
     caricaProposta(corpo.id);
     apriRicettaDaProduzione(corpo.id);
   } catch (e) {
-    mostraErroreProduzione("Il server non risponde.");
+    mostraErroreProduzione("Il server non risponde" + motivoErrore(e));
   }
 });
 
@@ -1656,12 +1667,14 @@ function renderRighe() {
   RIGHE.forEach((r, i) => {
     if (r.fonte !== "aggiunta") return;
     if (!r.nome) {
-      // Aggiunta appena aperta: prima si sceglie l'ingrediente
-      const opzioni = [...INGREDIENTI, ...PRODOTTI_LAB]
-        .map(p => '<option value="' + p.id + '">' + esc(p.nome) + "</option>").join("");
+      // Aggiunta appena aperta: prima si sceglie l'ingrediente.
+      // RIFIN 71: campo di ricerca con tendina (filtro progressivo),
+      // niente più <select> nativo che saltava alla prima lettera
       html += '<div class="riga aggiunta"><div class="riga-testa">' +
-        '<select data-addsel="' + i + '" class="sel-aggiunta">' +
-        '<option value="0">— scegli ingrediente —</option>' + opzioni + "</select>" +
+        '<div class="combo">' +
+        '<input data-aring="' + i + '" class="sel-aggiunta" type="text" autocomplete="off" ' +
+        'placeholder="Cerca ingrediente (nome o sigla)…">' +
+        '<div class="combo-dd" data-add="' + i + '" hidden></div></div>' +
         '<button class="btn sec mini rosso" data-escludi="' + i + '" title="Rimuovi aggiunta">✕</button>' +
         "</div></div>";
       return;
@@ -1723,24 +1736,31 @@ function renderRighe() {
       else RIGHE[i].attiva = false;
       renderRighe();
     }));
-  cont.querySelectorAll("[data-addsel]").forEach(sel =>
-    sel.addEventListener("change", async () => {
-      const i = Number(sel.dataset.addsel);
-      const p = [...INGREDIENTI, ...PRODOTTI_LAB].find(x => x.id === Number(sel.value));
-      if (!p) return;   // "— scegli ingrediente —" rimane
-      RIGHE[i].nome = p.nome;
-      RIGHE[i].um = p.unita_misura;
-      RIGHE[i].umSel = p.unita_misura || "";   // la u.m. scelta riparte dall'anagrafica
-      RIGHE[i].densita = p.densita || null;    // RIFIN 51: ponte peso<->volume
-      RIGHE[i].ingrediente_id = p.id;   // serve al pannello ⚖ (registra lotto al volo)
-      RIGHE[i].non_tracciato = !!p.non_tracciato;   // RIFIN 65
-      RIGHE[i].assegnazioni = null;   // lotti nuovi: si riparte dalla FEFO
-      PANNELLO_ASSEGNA = null;
-      try {
-        const r = await fetch("/api/produzioni/lotti?ingrediente_id=" + p.id);
-        RIGHE[i].lotti = await r.json();
-      } catch (e) { RIGHE[i].lotti = []; }
-      renderRighe();
+  // RIFIN 71: tendina di ricerca per la riga AGGIUNTA appena aperta
+  cont.querySelectorAll("[data-aring]").forEach(inp =>
+    creaCombo({
+      input: inp,
+      tendina: cont.querySelector('[data-add="' + inp.dataset.aring + '"]'),
+      idNascosto: { value: "" },   // la scelta vive in RIGHE, non in un campo nascosto
+      gruppo: p => INGREDIENTI.some(x => x.id === p.id)
+        ? "Ingredienti" : "Prodotti di laboratorio",
+      pool: () => [...INGREDIENTI, ...PRODOTTI_LAB],
+      onPick: async (p) => {
+        const r = RIGHE[Number(inp.dataset.aring)];
+        r.nome = p.nome;
+        r.um = p.unita_misura;
+        r.umSel = p.unita_misura || "";   // la u.m. scelta riparte dall'anagrafica
+        r.densita = p.densita || null;    // RIFIN 51: ponte peso<->volume
+        r.ingrediente_id = p.id;   // serve al pannello ⚖ (registra lotto al volo)
+        r.non_tracciato = !!p.non_tracciato;   // RIFIN 65
+        r.assegnazioni = null;   // lotti nuovi: si riparte dalla FEFO
+        PANNELLO_ASSEGNA = null;
+        try {
+          const resp = await fetch("/api/produzioni/lotti?ingrediente_id=" + p.id);
+          r.lotti = await resp.json();
+        } catch (e) { r.lotti = []; }
+        renderRighe();
+      },
     }));
   cont.querySelectorAll("[data-ripristina]").forEach(btn =>
     btn.addEventListener("click", () => {
@@ -1903,7 +1923,7 @@ async function creaFornitoreDaAssegna() {
     $("al-fornitore").value = corpo.nome;
     $("al-qcf").hidden = true;
   } catch (e) {
-    mostraErroreProduzione("Il server non risponde.");
+    mostraErroreProduzione("Il server non risponde" + motivoErrore(e));
   }
 }
 
@@ -1957,7 +1977,7 @@ async function registraLottoAssegna() {
     sezioniCaricate.dashboard = false;
     renderRighe();   // il pannello si riapre col lotto nuovo già in elenco
   } catch (e) {
-    mostraErroreProduzione("Il server non risponde.");
+    mostraErroreProduzione("Il server non risponde" + motivoErrore(e));
   }
 }
 
@@ -2036,7 +2056,7 @@ async function caricaProposta(prodotto_id) {
     if (resa && !$("np-qta").value) { $("np-qta").value = resa; NP_RESA_PREFILL = resa; }
     renderRighe();
   } catch (e) {
-    $("np-ricetta").innerHTML = '<div class="warn">⚠ Il server non risponde.</div>';
+    $("np-ricetta").innerHTML = '<div class="warn">⚠ Il server non risponde' + motivoErrore(e) + '</div>';
   }
 }
 
@@ -2133,7 +2153,7 @@ async function salvaProduzione() {
     sezioniCaricate.scadenze = false;
     if (!$("sez-arrivi").hidden) avviaArrivi();
   } catch (e) {
-    mostraErroreProduzione("Il server non risponde.");
+    mostraErroreProduzione("Il server non risponde" + motivoErrore(e));
   } finally {
     $("np-salva").disabled = false;
   }
@@ -2170,7 +2190,7 @@ async function avviaRicette() {
     // momento: niente liste speciali, niente suggerimenti automatici
     await Promise.all([caricaAnagrafiche(), caricaFamiglie()]);
   } catch (e) {
-    $("tabella-ricette").innerHTML = '<div class="loading">Il server non risponde.</div>';
+    $("tabella-ricette").innerHTML = '<div class="loading">Il server non risponde' + motivoErrore(e) + '</div>';
     return;
   }
   caricaRicette();
@@ -2196,7 +2216,7 @@ async function caricaRicette() {
     if (!r.ok) throw new Error("HTTP " + r.status);
     renderRicette(await r.json());
   } catch (e) {
-    $("tabella-ricette").innerHTML = '<div class="loading">Il server non risponde.</div>';
+    $("tabella-ricette").innerHTML = '<div class="loading">Il server non risponde' + motivoErrore(e) + '</div>';
   }
 }
 
@@ -2393,17 +2413,17 @@ function renderRigheRicette() {
     cont.innerHTML = '<div class="muted">Nessuna riga.</div>';
     return;
   }
-  const opzioni = (gruppo, pool) =>
-    '<optgroup label="' + gruppo + '">' +
-    pool.map(p => '<option value="' + p.id + '">' + esc(p.nome) + "</option>").join("") +
-    "</optgroup>";
+  // RIFIN 71: niente più <select> nativo (premevi una lettera e saltava al
+  // primo nome, senza filtrare): ogni riga ha il CAMPO DI RICERCA con la
+  // tendina che si restringe man mano che scrivi, come in Arrivi.
+  const comboR = (i) =>
+    '<div class="combo">' +
+    '<input data-ring="' + i + '" class="sel-aggiunta" type="text" autocomplete="off" ' +
+    'placeholder="Cerca ingrediente (nome o sigla)…">' +
+    '<div class="combo-dd" data-rdd="' + i + '" hidden></div></div>';
   let html = "";
   RIGHE_R.forEach((r, i) => {
-    const sel = '<select data-rsel="' + i + '" class="sel-aggiunta"' +
-      (r.ingrediente_id ? " disabled" : "") + ">" +
-      '<option value="0">— scegli ingrediente —</option>' +
-      opzioni("Ingredienti", INGREDIENTI) +
-      opzioni("Prodotti di laboratorio", PRODOTTI_LAB) + "</select>";
+    const sel = comboR(i);
     html += '<div class="riga aggiunta"><div class="riga-testa">' +
       (r.ingrediente_id
         ? "<b>" + esc(r.nome) + "</b> " + selUmRiga(i, r)
@@ -2426,17 +2446,28 @@ function renderRigheRicette() {
   });
   cont.innerHTML = html;
 
-  cont.querySelectorAll("[data-rsel]").forEach(sel =>
-    sel.addEventListener("change", () => {
-      const i = Number(sel.dataset.rsel);
-      const p = [...INGREDIENTI, ...PRODOTTI_LAB].find(x => x.id === Number(sel.value));
-      if (!p) return;
-      RIGHE_R[i].ingrediente_id = p.id;
-      RIGHE_R[i].nome = p.nome;
-      RIGHE_R[i].um = p.unita_misura || "";
-      RIGHE_R[i].umSel = p.unita_misura || "";   // RIFIN 51: riparte dall'anagrafica
-      RIGHE_R[i].densita = p.densita || null;     // ponte peso<->volume se c'è
-      renderRigheRicette();
+  // RIFIN 71: la tendina di ricerca per ogni riga SENZA ingrediente.
+  // creaCombo è quella di tutte le tendine dell'app: filtro progressivo
+  // su nome e sigla, mentre scrivi.
+  cont.querySelectorAll("[data-ring]").forEach(inp =>
+    creaCombo({
+      input: inp,
+      tendina: cont.querySelector('[data-rdd="' + inp.dataset.ring + '"]'),
+      idNascosto: { value: "" },   // la scelta vive in RIGHE_R, non in un campo nascosto
+      gruppo: p => INGREDIENTI.some(x => x.id === p.id)
+        ? "Ingredienti" : "Prodotti di laboratorio",
+      pool: () => [...INGREDIENTI, ...PRODOTTI_LAB],
+      onPick: (p) => {
+        const r = RIGHE_R[Number(inp.dataset.ring)];
+        r.ingrediente_id = p.id;
+        r.nome = p.nome;
+        r.um = p.unita_misura || "";
+        r.umSel = p.unita_misura || "";   // RIFIN 51: riparte dall'anagrafica
+        r.densita = p.densita || null;     // ponte peso<->volume se c'è
+        renderRigheRicette();
+        const qta = $("nr-righe").querySelector('[data-rqta="' + inp.dataset.ring + '"]');
+        if (qta) qta.focus();
+      },
     }));
   cont.querySelectorAll("[data-rqta]").forEach(inp =>
     inp.addEventListener("input", () => {
@@ -2558,7 +2589,7 @@ async function salvaRicetta() {
     sezioniCaricate.anagrafiche = false;   // la ricetta può cambiare famiglie/prodotti
     avviaRicette();
   } catch (e) {
-    mostraErroreRicetta("Il server non risponde.");
+    mostraErroreRicetta("Il server non risponde" + motivoErrore(e));
   } finally {
     $("nr-salva").disabled = false;
   }
@@ -2650,7 +2681,7 @@ $("qc-rprod-crea").addEventListener("click", async () => {
     $("nr-prodotto").value = corpo.nome;
     $("nr-um").textContent = corpo.unita_misura ? "(" + corpo.unita_misura + ")" : "";
   } catch (e) {
-    mostraErroreRicetta("Il server non risponde.");
+    mostraErroreRicetta("Il server non risponde" + motivoErrore(e));
   }
 });
 
@@ -2692,7 +2723,7 @@ $("qc-fam-crea").addEventListener("click", async () => {
     sezioniCaricate.anagrafiche = false;   // la card Famiglie la deve rivedere
     flashRicette('Famiglia "' + corpo.nome + '" creata in anagrafica.');
   } catch (e) {
-    mostraErroreRicetta("Il server non risponde.");
+    mostraErroreRicetta("Il server non risponde" + motivoErrore(e));
   }
 });
 
@@ -2802,7 +2833,7 @@ async function caricaIngredientiAnag() {
         ).join("") + "</table>"
       : '<p class="muted" style="padding:10px">Nessun ingrediente corrisponde.</p>';
   } catch (e) {
-    $("tabella-anag-ing").innerHTML = '<div class="loading">Il server non risponde.</div>';
+    $("tabella-anag-ing").innerHTML = '<div class="loading">Il server non risponde' + motivoErrore(e) + '</div>';
   }
 }
 
@@ -2827,7 +2858,7 @@ async function caricaProdottiAnag() {
         ).join("") + "</table>"
       : '<p class="muted" style="padding:10px">Nessun prodotto corrisponde.</p>';
   } catch (e) {
-    $("tabella-anag-pro").innerHTML = '<div class="loading">Il server non risponde.</div>';
+    $("tabella-anag-pro").innerHTML = '<div class="loading">Il server non risponde' + motivoErrore(e) + '</div>';
   }
   caricaCandidatiAnag();
 }
@@ -2885,7 +2916,7 @@ $("anag-candidati").addEventListener("click", async (e) => {
         flashAnagrafiche("❌ " + (typeof c.detail === "string" ? c.detail : "Eliminazione rifiutata."));
       }
     } catch (e2) {
-      flashAnagrafiche("❌ Il server non risponde.");
+      flashAnagrafiche("❌ Il server non risponde" + motivoErrore(e2));
     }
   }
 });
@@ -2906,7 +2937,7 @@ async function caricaFornitoriAnag() {
         ).join("") + "</table>"
       : '<p class="muted" style="padding:10px">Nessun fornitore corrisponde.</p>';
   } catch (e) {
-    $("tabella-anag-for").innerHTML = '<div class="loading">Il server non risponde.</div>';
+    $("tabella-anag-for").innerHTML = '<div class="loading">Il server non risponde' + motivoErrore(e) + '</div>';
   }
 }
 
@@ -2917,7 +2948,7 @@ async function caricaFamiglieAnag() {
     ANAG_FAMIGLIE = await r.json();
     renderFamiglieAnag();
   } catch (e) {
-    $("tabella-anag-fam").innerHTML = '<div class="loading">Il server non risponde.</div>';
+    $("tabella-anag-fam").innerHTML = '<div class="loading">Il server non risponde' + motivoErrore(e) + '</div>';
   }
 }
 
@@ -2933,7 +2964,7 @@ async function caricaUnitaAnag() {
     UMS = ANAG_UM;   // stesso elenco per i selettori (produzione, ecc.)
     renderUnitaAnag();
   } catch (e) {
-    $("tabella-anag-um").innerHTML = '<div class="loading">Il server non risponde.</div>';
+    $("tabella-anag-um").innerHTML = '<div class="loading">Il server non risponde' + motivoErrore(e) + '</div>';
   }
 }
 
@@ -2982,7 +3013,7 @@ function renderUnitaAnag() {
         caricaProdottiAnag();
         anagCombosRivedonoIlMondo();
       } catch (e) {
-        mostraErroreUm("Il server non risponde.");
+        mostraErroreUm("Il server non risponde" + motivoErrore(e));
       }
     });
     $("um-edit-annulla").addEventListener("click", () => {
@@ -3037,7 +3068,7 @@ function renderFamiglieAnag() {
         caricaProdottiAnag();
         anagCombosRivedonoIlMondo();
       } catch (e) {
-        mostraErroreFamiglia("Il server non risponde.");
+        mostraErroreFamiglia("Il server non risponde" + motivoErrore(e));
       }
     });
     $("fam-edit-annulla").addEventListener("click", () => {
@@ -3108,7 +3139,7 @@ $("tabella-anag-fam").addEventListener("click", (e) => {
             mostraErroreFamiglia(typeof c.detail === "string" ? c.detail : "Eliminazione rifiutata."));
         }
       })
-      .catch(() => mostraErroreFamiglia("Il server non risponde."));
+      .catch((e) => mostraErroreFamiglia("Il server non risponde" + motivoErrore(e)));
   }
 });
 
@@ -3134,7 +3165,7 @@ $("tabella-anag-um").addEventListener("click", (e) => {
             mostraErroreUm(typeof c.detail === "string" ? c.detail : "Eliminazione rifiutata."));
         }
       })
-      .catch(() => mostraErroreUm("Il server non risponde."));
+      .catch((e) => mostraErroreUm("Il server non risponde" + motivoErrore(e)));
   }
 });
 
@@ -3364,7 +3395,7 @@ function wireRicettaDallaScheda(d) {
         apriFormRicetta(dati);
       } catch (e) {
         RICETTA_DA_ANAGRAFICA = null;
-        alert("Il server non risponde.");
+        alert("Il server non risponde" + motivoErrore(e));
       }
     } else {
       if (!FAMIGLIE.length) { try { await caricaFamiglie(); } catch (e) { /* si crea a mano */ } }
@@ -3396,7 +3427,7 @@ function wireSalvaElimina(cfg) {
       if (dati.tipo === "ingrediente") renderSchedaIngrediente(dati);
       else renderSchedaProdotto(dati);
     } catch (e) {
-      $("anag-errore").textContent = "Il server non risponde.";
+      $("anag-errore").textContent = "Il server non risponde" + motivoErrore(e);
       $("anag-errore").hidden = false;
     }
   });
@@ -3415,7 +3446,7 @@ function wireSalvaElimina(cfg) {
         alert(typeof c.detail === "string" ? c.detail : "Eliminazione rifiutata.");
       }
     } catch (e) {
-      alert("Il server non risponde.");
+      alert("Il server non risponde" + motivoErrore(e));
     }
   });
 }
@@ -3445,7 +3476,7 @@ function wireSalvaEliminaFornitore(d) {
       caricaFornitoriAnag();
       renderSchedaFornitore(dati);
     } catch (e) {
-      $("anag-errore").textContent = "Il server non risponde.";
+      $("anag-errore").textContent = "Il server non risponde" + motivoErrore(e);
       $("anag-errore").hidden = false;
     }
   });
@@ -3463,7 +3494,7 @@ function wireSalvaEliminaFornitore(d) {
         alert(typeof c.detail === "string" ? c.detail : "Eliminazione rifiutata.");
       }
     } catch (e) {
-      alert("Il server non risponde.");
+      alert("Il server non risponde" + motivoErrore(e));
     }
   });
 }
@@ -3593,7 +3624,7 @@ async function apriDensitaTipiche() {
     DENS_CUSTOM = corpo.custom || [];
     renderDensitaTipiche(corpo.predefinite || []);
   } catch (e) {
-    $("dens-lista").innerHTML = '<div class="loading">Il server non risponde.</div>';
+    $("dens-lista").innerHTML = '<div class="loading">Il server non risponde' + motivoErrore(e) + '</div>';
   }
 }
 
@@ -3610,7 +3641,7 @@ $("dens-lista").addEventListener("click", async (e) => {
       encodeURIComponent(del.dataset.densDel), { method: "DELETE" });
     if (r.status === 204) { flashAnagrafiche("Voce tolta."); apriDensitaTipiche(); }
     else mostraErroreDensita("Eliminazione rifiutata.");
-  } catch (e) { mostraErroreDensita("Il server non risponde."); }
+  } catch (e) { mostraErroreDensita("Il server non risponde" + motivoErrore(e)); }
 });
 
 $("dens-aggiungi").addEventListener("click", async () => {
@@ -3631,7 +3662,7 @@ $("dens-aggiungi").addEventListener("click", async () => {
     }
     flashAnagrafiche('Voce "' + parola + '" salvata: vince sul catalogo.');
     apriDensitaTipiche();
-  } catch (e) { mostraErroreDensita("Il server non risponde."); }
+  } catch (e) { mostraErroreDensita("Il server non risponde" + motivoErrore(e)); }
 });
 
 $("nai-chips").addEventListener("click", (e) => {
@@ -3678,7 +3709,7 @@ $("nai-salva").addEventListener("click", async () => {
     anagCombosRivedonoIlMondo();
     apriDettaglioAnagrafica(corpo.id);
   } catch (e) {
-    $("nai-errore").textContent = "Il server non risponde.";
+    $("nai-errore").textContent = "Il server non risponde" + motivoErrore(e);
     $("nai-errore").hidden = false;
   }
 });
@@ -3719,7 +3750,7 @@ $("naf-salva").addEventListener("click", async () => {
     anagCombosRivedonoIlMondo();
     apriDettaglioFornitore(corpo.id);
   } catch (e) {
-    $("naf-errore").textContent = "Il server non risponde.";
+    $("naf-errore").textContent = "Il server non risponde" + motivoErrore(e);
     $("naf-errore").hidden = false;
   }
 });
@@ -3766,7 +3797,7 @@ $("nap-salva").addEventListener("click", async () => {
     // annullando la modale senza salvare, lui se ne va col form
     NUOVO_CANDIDATO_ID = corpo.id;
   } catch (e) {
-    $("nap-errore").textContent = "Il server non risponde.";
+    $("nap-errore").textContent = "Il server non risponde" + motivoErrore(e);
     $("nap-errore").hidden = false;
   } finally {
     $("nap-salva").disabled = false;
@@ -3803,7 +3834,7 @@ $("fam-nuova-aggiungi").addEventListener("click", async () => {
     caricaFamiglieAnag();
     anagCombosRivedonoIlMondo();
   } catch (e) {
-    mostraErroreFamiglia("Il server non risponde.");
+    mostraErroreFamiglia("Il server non risponde" + motivoErrore(e));
   }
 });
 
@@ -3836,7 +3867,7 @@ $("um-nuova-aggiungi").addEventListener("click", async () => {
     flashAnagrafiche('Unità di misura "' + nome + '" creata.');
     caricaUnitaAnag();
   } catch (e) {
-    mostraErroreUm("Il server non risponde.");
+    mostraErroreUm("Il server non risponde" + motivoErrore(e));
   }
 });
 
@@ -3942,7 +3973,7 @@ $("prod-salva").addEventListener("click", async () => {
     bottone.textContent = "✔ Salvato";
     setTimeout(() => { bottone.textContent = "💾 Salva"; bottone.disabled = false; }, 1500);
   } catch (e) {
-    $("prod-errore").textContent = "Il server non risponde.";
+    $("prod-errore").textContent = "Il server non risponde" + motivoErrore(e);
     $("prod-errore").hidden = false;
     bottone.disabled = false;
   }

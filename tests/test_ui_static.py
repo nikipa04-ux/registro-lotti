@@ -29,3 +29,98 @@ def test_nessun_id_html_dimenticato_dal_js():
     ignorati = {i for i in ids_html if i.startswith("sez-")}
     orfani = sorted(i for i in ids_html - ignorati if i not in JS)
     assert not orfani, "ID presenti nell'HTML ma mai toccati dal JS: " + ", ".join(orfani)
+
+
+def test_ingredienti_con_campo_di_ricerca_non_select_nativo():
+    # RIFIN 71: gli ingredienti (righe di ricetta e aggiunte in produzione)
+    # si scelgono col CAMPO DI RICERCA con tendina (filtro progressivo),
+    # non col <select> nativo che salta alla prima lettera digitata
+    assert "data-rsel" not in JS and "data-addsel" not in JS, \
+        "select nativi residui: le righe devono usare il campo di ricerca"
+    assert 'data-ring="' in JS and 'data-aring="' in JS, \
+        "manca il campo di ricerca nelle righe"
+
+
+def test_codice_mai_dentro_le_stringhe_dei_messaggi():
+    # RIFIN 70 aveva incollato la concatenazione DENTRO la stringa
+    # (apici misti: '...risponde" + motivoErrore(e) + "</div>'): il
+    # browser mostrava il pezzo di codice al posto del messaggio.
+    # La chiamata a motivoErrore deve stare FUORI dalle stringhe.
+    assert '" + motivoErrore(e) + "' not in JS, (
+        'concatenazione dentro la stringa: la UI mostrerebbe '
+        "il codice invece del messaggio"
+    )
+
+
+def _maiuscole_non_dichiarate(js):
+    """Scanner minimale: identificatori MAIUSCOLI usati ma non dichiarati.
+
+    Nato da un bug reale (RIFIN 73): la costante X dei pulsanti ✕ era
+    usata dalle righe non tracciate ma mai dichiarata, e "Il server non
+    risponde (X is not defined)" lo mascherava. node --check non vede i
+    riferimenti: qui si spoglia commenti/stringhe/regex e si controlla
+    ogni nome maiuscolo contro le dichiarazioni const/let/var/function.
+    """
+    fuori, i, n = [], 0, len(js)
+    while i < n:
+        c = js[i]
+        due = js[i:i + 2]
+        if due == "//":
+            i = js.find("\n", i)
+            i = n if i == -1 else i
+            continue
+        if due == "/*":
+            j = js.find("*/", i + 2)
+            i = n if j == -1 else j + 2
+            continue
+        if c in "'\"`":
+            q, i = c, i + 1
+            while i < n and js[i] != q:
+                i += 2 if js[i] == "\\" else 1
+            i += 1
+            continue
+        if c == "/":
+            prima = fuori[-1] if fuori else ""
+            if prima == "" or prima in "(,=:[!&|?{};<>+-*%~^\n":
+                i += 1
+                classe = False
+                while i < n:
+                    if js[i] == "\\":
+                        i += 2
+                        continue
+                    if js[i] == "[":
+                        classe = True
+                    elif js[i] == "]":
+                        classe = False
+                    elif js[i] == "/" and not classe:
+                        break
+                    i += 1
+                i += 1
+                fuori.append(" ")
+                continue
+        fuori.append(c)
+        i += 1
+    pulito = "".join(fuori)
+    pulito = re.sub(r"\.\s*[A-Za-z_$][\w$]*", " ", pulito)
+    pulito = re.sub(r"\b([A-Za-z_$][\w$]*)\s*:", lambda m: " " * (m.end() - m.start() - 1), pulito)
+    dichiarati = set()
+    for m in re.finditer(r"\b(?:const|let|var)\b([^;]*)", pulito):
+        for parte in m.group(1).split(","):
+            dichiarati.update(re.findall(r"[A-Za-z_$][\w$]*", parte.split("=")[0]))
+    for m in re.finditer(r"function\s+([A-Za-z_$][\w$]*)", pulito):
+        dichiarati.add(m.group(1))
+    builtins = {"JSON", "Math", "Date", "Object", "Number", "String", "Boolean",
+                "Array", "Set", "Map", "Promise", "RegExp", "Error", "URL",
+                "Infinity", "NaN", "Intl", "Symbol", "WeakMap", "globalThis",
+                "console", "fetch", "document", "window"}
+    usati = set(re.findall(r"\b[A-Z][A-Z0-9_]{0,30}\b", pulito))
+    return sorted(usati - dichiarati - builtins)
+
+
+def test_nessuna_costante_maiuscola_usata_ma_non_dichiarata():
+    # RIFIN 73: "X is not defined" nei pulsanti ✕ delle righe non tracciate.
+    # Questa guardia lo avrebbe preso PRIMA che arrivasse in produzione.
+    mancanti = _maiuscole_non_dichiarate(JS)
+    assert not mancanti, (
+        "Costanti MAIUSCOLE usate ma mai dichiarate: " + ", ".join(mancanti)
+    )

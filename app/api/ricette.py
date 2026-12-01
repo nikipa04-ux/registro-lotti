@@ -97,8 +97,11 @@ def crea_prodotto_lab(dati: NuovoProdottoLab):
 class RigaRicetta(BaseModel):
     ingrediente_id: int
     quantita: float
-    facoltativa: bool = False   # RIFIN 56: riga semilavorato facoltativo, usata solo in
-                               # alcune produzioni
+    um: str | None = None   # RIFIN 51/69: u.m. come la scrive il laboratorio ('500'+'g'):
+                             # il modello ora la conserva invece di buttarla via
+    facoltativa: bool | None = False   # RIFIN 56/69: la UI manda null per le righe
+                                       # normali: bool non-Optional respingeva il null
+                                       # con un 422 su OGNI salvataggio di ricetta
 
 
 class RicettaIn(BaseModel):
