@@ -158,3 +158,28 @@ def test_modifica_produzioni_wired_nellui():
     assert "apriFormProduzioneEdit(dati)" in JS, "il pulsante non apre il form precompilato"
     assert '"/api/produzioni/" + inEdit' in JS, "salvaProduzione non distingue la modifica (PUT)"
     assert "origine_raw" in JS, "la precompilazione deve leggere l'origine vera dei consumi"
+
+
+def test_download_nella_portabile_wired():
+    """RIFIN 77: nella finestra portabile (pywebview) i download NON
+    funzionano da soli: niente barra dei download, cosi' <a href> del
+    backup, location.href degli Excel e window.open dei PDF non facevano
+    nulla. Ora la UI rileva il ponte nativo e passa da quello; il wrapper
+    portatile espone scarica_file (dialogo di salvataggio + apertura del
+    file per la stampa). Qui si controlla che il wiring non si stacchi."""
+    assert "function scaricaFilePonte" in JS, \
+        "manca il ponte JS per i download della portabile"
+    assert "window.pywebview.api.scarica_file" in JS, \
+        "il ponte vive sotto window.pywebview.api, non su window.pywebview"
+    assert "function inPortabile()" in JS, \
+        "manca il rilevamento della modalita' portabile"
+    # i quattro punti di download devono passare dal ponte
+    assert 'scaricaFilePonte("/api/impostazioni/backup"' in JS, \
+        "il backup non usa il ponte nella portabile"
+    assert "inPortabile()" in JS.split("function esportaExcel")[1].split("}")[0] or \
+        "await scaricaFilePonte(url" in JS, \
+        "gli export Excel non usano il ponte nella portabile"
+    wrapper = (Path(__file__).resolve().parent.parent / "portatile" / "registro_lotti.py").read_text(encoding="utf-8")
+    assert "def scarica_file" in wrapper, "il wrapper non espone scarica_file"
+    assert "js_api=Ponte()" in wrapper, "la finestra non registra il ponte (js_api)"
+    assert "SAVE_DIALOG" in wrapper, "salva con il dialogo nativo, non di nascosto"

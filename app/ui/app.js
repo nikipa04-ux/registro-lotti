@@ -1259,8 +1259,19 @@ async function apriDettaglioProduzione(id) {
     const modBtn = $("prod-modifica");
     if (modBtn) modBtn.addEventListener("click", () => apriFormProduzioneEdit(dati));
     // il PDF nasce già pronto: griglia di etichette sul foglio A4
-    $("prod-etichetta").addEventListener("click", () => {
-      window.open("/api/produzioni/" + id + "/etichetta.pdf", "_blank");
+    $("prod-etichetta").addEventListener("click", async () => {
+      const url = "/api/produzioni/" + id + "/etichetta.pdf";
+      if (inPortabile()) {
+        try {
+          // apri=true: dopo il salvataggio il PDF si apre col programma
+          // predefinito, pronto da stampare subito
+          await scaricaFilePonte(url, "etichetta.pdf", true);
+        } catch (err) {
+          alert("Etichetta non riuscita: " + err.message);
+        }
+        return;
+      }
+      window.open(url, "_blank");
     });
     $("prod-elimina").addEventListener("click", async () => {
       // eliminazione protetta: rifiutata se il lotto interno è consumato da altre produzioni
@@ -2777,8 +2788,17 @@ function flashRicette(testo) {
 
 $("btn-nuova-ricetta").addEventListener("click", () => apriFormRicetta(null));
 // 🖨 il libro ricette HACCP: il server compone il PDF e il browser lo apre
-$("btn-libro-ricette").addEventListener("click", () => {
-  window.open("/api/ricette/libro.pdf", "_blank");
+$("btn-libro-ricette").addEventListener("click", async () => {
+  const url = "/api/ricette/libro.pdf";
+  if (inPortabile()) {
+    try {
+      await scaricaFilePonte(url, "libro-ricette.pdf", true);
+    } catch (err) {
+      alert("Libro ricette non riuscito: " + err.message);
+    }
+    return;
+  }
+  window.open(url, "_blank");
 });
 // ➕ Aggiungi ingrediente: STATICO, staccato dalla tab delle righe, così
 // resta visibile anche dopo aver eliminato tutte le righe (prima spariva)
@@ -4058,9 +4078,49 @@ async function avviaProduttore() {
   aggiornaAnteprimaProduttore();
 }
 
+// RIFIN 77: nella finestra portabile (pywebview) <a href>, location.href e
+// window.open NON scaricano nulla: non c'è barra dei download. Quando il
+// ponte nativo c'è (window.pywebview.api.scarica_file), i file passano da lì:
+// dialogo di salvataggio del sistema e, per i PDF, apertura immediata col
+// programma predefinito (pronti da stampare).
+function inPortabile() {
+  // RIFIN 78: pywebview attacca i metodi js_api sotto window.pywebview.api,
+  // NON direttamente sopra (era il bug del "clic che non fa niente")
+  return !!(window.pywebview && window.pywebview.api &&
+            window.pywebview.api.scarica_file);
+}
+function _base64DaArrayBuffer(buf) {
+  const bytes = new Uint8Array(buf);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+async function scaricaFilePonte(url, nomeDefault, apri) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  const disp = r.headers.get("Content-Disposition") || "";
+  const m = disp.match(/filename="?([^";]+)"?/);
+  const nome = (m && m[1]) || nomeDefault || "download";
+  const dati = _base64DaArrayBuffer(await r.arrayBuffer());
+  const esito = await window.pywebview.api.scarica_file(nome, dati, !!apri);
+  if (esito && esito.motivo === "annullato") return null;  // dialogo chiuso: silenzio
+  if (!esito || !esito.ok) throw new Error(esito && esito.motivo ? esito.motivo : "salvataggio non riuscito");
+  return esito;
+}
+
 // RIFIN 59: il bottone è un <a href> all'endpoint del backup: il browser
 // scarica il file da solo; qui si dà solo la conferma visiva che è partito
-$("backup-scarica").addEventListener("click", () => {
+// RIFIN 77: nella portabile l'<a href> non scarica, passa dal ponte nativo
+$("backup-scarica").addEventListener("click", async (e) => {
+  if (inPortabile()) {
+    e.preventDefault();
+    try {
+      await scaricaFilePonte("/api/impostazioni/backup", "registro-lotti-backup.db");
+    } catch (err) {
+      alert("Backup non riuscito: " + err.message);
+    }
+    return;
+  }
   const b = $("backup-scarica");
   const testo = b.textContent;
   b.textContent = "⏳ download del backup avviato…";
@@ -4071,7 +4131,16 @@ $("backup-scarica").addEventListener("click", () => {
 // l'export riprende i filtri ATTIVI della sezione, così scarichi sempre
 // quello che hai davanti. window.location.href sul GET del server fa
 // scaricare il file al browser senza lasciare la pagina.
-function esportaExcel(url) {
+// RIFIN 77: nella portabile location.href non scarica: ponte + dialogo
+async function esportaExcel(url) {
+  if (inPortabile()) {
+    try {
+      await scaricaFilePonte(url, "esporta.xlsx");
+    } catch (err) {
+      alert("Esportazione non riuscita: " + err.message);
+    }
+    return;
+  }
   window.location.href = url;
 }
 $("exp-arrivi").addEventListener("click", () => {

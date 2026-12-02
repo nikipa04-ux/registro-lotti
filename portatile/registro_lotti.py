@@ -11,13 +11,20 @@ Questo wrapper fa solo tre cose:
      background (solo locale, nessuna esposizione verso l'esterno).
   3. Apre la finestra nativa con pywebview (Edge WebView2 su Windows).
      Opzioni: --browser apre invece il browser di sistema (diagnostica nel
-     caso WebView2 mancasse); stesso comportamento anche se pywebview non
+     caso WebView2 mancisse); stesso comportamento anche se pywebview non
      fosse importabile.
+     RIFIN 77: la finestra espone il ponte Ponte.scarica_file, perche'
+     pywebview NON scarica i file da solo (backup, Excel, PDF etichetta
+     e libro ricette: nella finestra nativa <a href>, location.href e
+     window.open non fanno nulla).
 
 Chiudendo la finestra l'app si spegne. Il DB resta in <cartella exe>\\data.
 """
 
+import base64
+import os
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -41,7 +48,7 @@ def radice():
 
 
 def prepara_path():
-    """Rende importabile il pacchetto app/ in entrambe le modalità."""
+    """Rende importabile il pacchetto app/ in entrambe le modalita'."""
     base = radice()
     if getattr(sys, "frozen", False):
         # PyInstaller onefile: il codice di app/ vive nell'archivio estratto
@@ -108,6 +115,53 @@ def attendi_server(porta, timeout=30.0):
 
 
 # --------------------------------------------------------------------------
+# 2.bis Ponte JS -> Python per i DOWNLOAD (RIFIN 77)
+# --------------------------------------------------------------------------
+
+class Ponte:
+    """I download della finestra portatile passano di qui.
+
+    pywebview NON scarica i file da solo: dentro la finestra nativa
+    l'<a href> del backup, il location.href degli export Excel e il
+    window.open dei PDF non fanno nulla (niente barra dei download:
+    e' il bug del "backup che non compare"). La UI se ne accorge
+    (window.pywebview esiste) e chiama scarica_file: dialogo nativo di
+    salvataggio, file scritto da Python e (se chiesto) aperto col
+    programma predefinito, pronto da stampare (etichette e libro ricette).
+    """
+
+    def scarica_file(self, nome, dati_b64, apri=False):
+        """Salva i bytes col dialogo nativo; con apri=True lo apre dopo."""
+        try:
+            import webview
+
+            scelto = webview.windows[0].create_file_dialog(
+                webview.SAVE_DIALOG, save_filename=nome)
+            # a seconda del backend torna una stringa o una tupla
+            if isinstance(scelto, (tuple, list)):
+                scelto = scelto[0] if scelto else None
+            if not scelto:
+                return {"ok": False, "motivo": "annullato"}
+            with open(scelto, "wb") as f:
+                f.write(base64.b64decode(dati_b64))
+            if apri:
+                _apri_con_default(str(scelto))
+            return {"ok": True, "percorso": str(scelto)}
+        except Exception as exc:
+            return {"ok": False, "motivo": str(exc)}
+
+
+def _apri_con_default(percorso):
+    """Apre il file col programma predefinito (etichetta: stampa)."""
+    if sys.platform == "win32":
+        os.startfile(percorso)
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", percorso])
+    else:
+        subprocess.Popen(["xdg-open", percorso])
+
+
+# --------------------------------------------------------------------------
 # 3. Finestra (o browser), errori visibili
 # --------------------------------------------------------------------------
 
@@ -134,9 +188,11 @@ def apri_finestra(url, usa_browser):
     try:
         import webview
 
+        # RIFIN 77: js_api espone window.pywebview.scarica_file alla UI
+        # (i download della finestra nativa passano dal dialogo Python)
         webview.create_window("Registro Lotti", url,
                               width=1440, height=900,
-                              min_size=(1100, 700))
+                              min_size=(1100, 700), js_api=Ponte())
         webview.start()
         return True
     except Exception as exc:
