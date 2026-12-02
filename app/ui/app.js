@@ -2473,8 +2473,11 @@ async function apriDettaglioRicetta(prodotto_id) {
         : "") +
       "<div class='f-azioni'>" +
       '<button class="btn sec" id="ric-modifica">✏️ Modifica</button>' +
+      '<button class="btn sec" id="ric-copia">📄 Copia come nuova</button>' +
       '<button class="btn sec mini rosso" id="ric-elimina">🗑 Elimina</button></div>';
     $("ric-modifica").addEventListener("click", () => apriFormRicetta(dati));
+    // RIFIN 79: copia ricetta: stesso form, precompilato ma salvato come NUOVA
+    $("ric-copia").addEventListener("click", () => apriFormRicetta(dati, true));
     $("ric-elimina").addEventListener("click", async () => {
       if (!confirm("Eliminare la ricetta di " + dati.prodotto.nome +
         "? Possibile solo se non ci sono produzioni.")) return;
@@ -2516,8 +2519,8 @@ function unisciResa(qta, um) {
   return u || null;
 }
 
-function apriFormRicetta(dati) {
-  // dati = dettaglio ricetta (modifica) oppure null (nuova)
+function apriFormRicetta(dati, copia) {
+  // dati = dettaglio ricetta (modifica, oppure COPIA RIFIN 79) oppure null (nuova)
   $("overlay-ricetta").hidden = false;
   $("nr-errore").hidden = true;
   $("qc-rprod").hidden = true;
@@ -2532,12 +2535,7 @@ function apriFormRicetta(dati) {
   RIGHE_R = [];
   impostaFamigliaForm(dati ? dati.famiglia_id : null, dati ? dati.famiglia : null);
   if (dati) {
-    RICETTA_IN_EDIT = dati.prodotto.id;
-    $("nr-titolo").textContent = "Modifica ricetta: " + dati.prodotto.nome;
-    $("nr-prodotto").value = dati.prodotto.nome;
-    $("nr-prodotto").disabled = true;
-    $("nr-prodotto-id").value = String(dati.prodotto.id);
-    $("nr-um").textContent = dati.prodotto.unita_misura ? "(" + dati.prodotto.unita_misura + ")" : "";
+    // prefill COMUNE a modifica e copia: resa, procedimento e righe
     const RESA = dividiResa(dati.resa);
     $("nr-resa-qta").value = RESA.qta;
     $("nr-resa-um").value = RESA.um;
@@ -2549,7 +2547,29 @@ function apriFormRicetta(dati) {
       qta: r.quantita,
       far: !!r.facoltativa,   // RIFIN 56: riga semilavorato facoltativo
     }));
-    $("nr-hint").hidden = true;
+    if (copia) {
+      // RIFIN 79: COPIA. Form pieno di tutto (righe, resa, procedimento,
+      // famiglia) ma prodotto LIBERO da scegliere/creare e salvataggio
+      // come ricetta NUOVA: l'originale resta intatta
+      RICETTA_IN_EDIT = null;
+      $("nr-titolo").textContent = "Copia ricetta da: " + dati.prodotto.nome;
+      $("nr-prodotto").disabled = false;
+      $("nr-prodotto").value = "Copia di " + dati.prodotto.nome;
+      $("nr-prodotto-id").value = "";
+      $("nr-um").textContent = "";
+      $("nr-hint").hidden = false;
+      $("nr-hint").textContent = "Ricetta copiata da «" + dati.prodotto.nome +
+        "»: ritocca righe e resa, poi scegli o crea (➕) il prodotto di destinazione. " +
+        "Salvando nasce una ricetta NUOVA, l'originale resta intatta.";
+    } else {
+      RICETTA_IN_EDIT = dati.prodotto.id;
+      $("nr-titolo").textContent = "Modifica ricetta: " + dati.prodotto.nome;
+      $("nr-prodotto").value = dati.prodotto.nome;
+      $("nr-prodotto").disabled = true;
+      $("nr-prodotto-id").value = String(dati.prodotto.id);
+      $("nr-um").textContent = dati.prodotto.unita_misura ? "(" + dati.prodotto.unita_misura + ")" : "";
+      $("nr-hint").hidden = true;
+    }
   } else {
     RICETTA_IN_EDIT = null;
     $("nr-titolo").textContent = "Nuova ricetta";
@@ -2560,8 +2580,9 @@ function apriFormRicetta(dati) {
     $("nr-hint").hidden = true;
   }
   if (!RIGHE_R.length) aggiungiRigaR();
-  else renderRigheRicetta();
+  else renderRigheRicette();
   $("nr-prodotto").focus();
+  if (copia) $("nr-prodotto").select();   // RIFIN 79: il nome suggerito si riscrive al volo
 }
 
 function chiudiFormRicetta() {

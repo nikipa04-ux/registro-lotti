@@ -183,3 +183,19 @@ def test_download_nella_portabile_wired():
     assert "def scarica_file" in wrapper, "il wrapper non espone scarica_file"
     assert "js_api=Ponte()" in wrapper, "la finestra non registra il ponte (js_api)"
     assert "SAVE_DIALOG" in wrapper, "salva con il dialogo nativo, non di nascosto"
+
+
+def test_copia_ricetta_wired_nellui():
+    """RIFIN 79: copia ricetta. Dal dettaglio il pulsante "Copia come
+    nuova" apre il form PRECOMPILATO (righe, resa, procedimento, famiglia)
+    ma con prodotto LIBERO e salvataggio come ricetta NUOVA: l'originale
+    resta intatta. Qui si controlla che il wiring non si stacchi."""
+    assert 'id="ric-copia"' in JS, "manca il pulsante Copia come nuova nel dettaglio ricetta"
+    assert "apriFormRicetta(dati, true)" in JS, "il pulsante non apre il form in modalita' copia"
+    assert "function apriFormRicetta(dati, copia)" in JS, "il form non conosce la modalita' copia"
+    assert '"Copia di " + dati.prodotto.nome' in JS, "il nome di destinazione non e' precompilato"
+    assert "RICETTA_IN_EDIT = null" in JS, "la copia deve salvare come NUOVA ricetta (nessun edit)"
+    # typo storico (RIFIN 79): la funzione si chiama renderRigheRicette,
+    # con la "e": renderRigheRicetta() e' un ReferenceError che lasciava
+    # il form aperto con le righe NON disegnate
+    assert "renderRigheRicetta(" not in JS, "renderRigheRicetta non esiste: e' renderRigheRicette"
