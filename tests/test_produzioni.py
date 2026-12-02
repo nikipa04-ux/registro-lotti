@@ -6,6 +6,7 @@ from app.logic.produzioni import (
     ErroreProduzione,
     elimina_produzione,
     lotti_disponibili,
+    modifica_produzione,
     proponi_produzione,
     registra_produzione,
 )
@@ -563,3 +564,135 @@ def test_annulla_su_lotto_azzerato_va_nel_mucchio(conn):
     assert abs(stato["residua_pre_azzeramento"] - 1.5) < 1e-9
     assert stato["quantita_residua"] == 0
     assert stato["data_esaurimento"] == "2026-11-13"
+
+
+# ---- modifica_produzione (RIFIN 76: full edit del verbale già registrato) ----
+
+def _prod(**extra):
+    base = {
+        "prodotto_id": 3,          # crema pasticcera: 2 lt di latte
+        "data_produzione": "2026-11-16",
+        "data_scadenza": "2026-11-23",
+        "qta_prodotta": 2,
+        "consumi": [
+            {"origine": "ingresso", "lotto_origine_id": 100, "quantita_usata": 1.5},
+        ],
+    }
+    base.update(extra)
+    return base
+
+
+def test_modifica_ricompila_il_verbale_e_riporta_le_giacenze(conn):
+    vecchio = registra_produzione(conn, _prod())
+    assert conn.execute(
+        "SELECT quantita_residua FROM lotti_ingresso WHERE id = 100"
+    ).fetchone()["quantita_residua"] == 0    # il verbale ha scaricato 1.5
+    nuovo = modifica_produzione(conn, vecchio["id"], _prod(
+        data_produzione="2026-11-17",
+        consumi=[{"origine": "ingresso", "lotto_origine_id": 100, "quantita_usata": 1}],
+    ))
+    assert nuovo["id"] != vecchio["id"]           # lotto interno ricreato
+    assert nuovo["data_produzione"] == "2026-11-17"
+    # il vecchio verbale non esiste più, il nuovo ha i consumi giusti
+    assert conn.execute(
+        "SELECT COUNT(*) FROM lotti_interni WHERE id = ?", (vecchio["id"],)
+    ).fetchone()[0] == 0
+    consumi = conn.execute(
+        "SELECT lotto_origine_id, quantita_usata FROM consumi "
+        "WHERE lotto_interno_id = ?", (nuovo["id"],)
+    ).fetchall()
+    assert [dict(c) for c in consumi] == [{"lotto_origine_id": 100, "quantita_usata": 1.0}]
+    # giacenza: 1.5 restituiti dal vecchio verbale, 1 riscaricati dal nuovo
+    assert conn.execute(
+        "SELECT quantita_residua FROM lotti_ingresso WHERE id = 100"
+    ).fetchone()["quantita_residua"] == 0.5
+
+
+def test_modifica_protetta_se_il_lotto_e_consumato_a_valle(conn):
+    crema = registra_produzione(conn, _prod())
+    # bignè che consuma la crema: il verbale della crema non si riscrive più
+    registra_produzione(conn, {
+        "prodotto_id": 4, "data_produzione": "2026-11-16",
+        "data_scadenza": "2026-11-23", "qta_prodotta": 60,
+        "consumi": [
+            {"origine": "interno", "lotto_origine_id": crema["id"], "quantita_usata": 1},
+            {"origine": "ingresso", "lotto_origine_id": 102, "quantita_usata": 3},
+        ],
+    })
+    with pytest.raises(ErroreProduzione, match="protetta"):
+        modifica_produzione(conn, crema["id"], _prod())
+    # il verbale originale è INTATTO: la protezione scattere PRIMA dell'annullamento
+    assert conn.execute(
+        "SELECT COUNT(*) FROM consumi WHERE lotto_interno_id = ?", (crema["id"],)
+    ).fetchone()[0] == 1
+
+
+def test_modifica_respinge_l_input_ma_il_verbale_vecchio_non_si_perde(conn):
+    # il ricalcolo scatta DOPO l'annullamento: come le API, anche qui la
+    # transazione protegge tutto (il savepoint fa la parte del commit mania)
+    vecchio = registra_produzione(conn, _prod())
+    conn.execute("SAVEPOINT prima")
+    try:
+        with pytest.raises(ErroreProduzione, match="insufficient"):
+            modifica_produzione(conn, vecchio["id"], _prod(
+                consumi=[{"origine": "ingresso", "lotto_origine_id": 100, "quantita_usata": 5}],
+            ))
+    finally:
+        conn.execute("ROLLBACK TO prima")
+        conn.execute("RELEASE prima")
+    assert conn.execute(
+        "SELECT COUNT(*) FROM lotti_interni WHERE id = ?", (vecchio["id"],)
+    ).fetchone()[0] == 1
+    assert conn.execute(
+        "SELECT quantita_residua FROM lotti_ingresso WHERE id = 100"
+    ).fetchone()["quantita_residua"] == 0    # il vecchio verbale l'aveva consumato tutto
+
+
+def test_modifica_cambio_data_rigenera_il_codice_lotto(conn):
+    vecchio = registra_produzione(conn, _prod())
+    assert vecchio["codice_lotto"].startswith("CRP-20261116")
+    nuovo = modifica_produzione(conn, vecchio["id"], _prod(data_produzione="2026-11-17"))
+    assert nuovo["codice_lotto"].startswith("CRP-20261117")
+    assert nuovo["codice_lotto"] != vecchio["codice_lotto"]
+
+
+def test_modifica_cambio_prodotto_ricompila_tutto(conn):
+    # full edit (scelta di progetto RIFIN 76): anche il prodotto si cambia
+    vecchio = registra_produzione(conn, _prod())
+    nuovo = modifica_produzione(conn, vecchio["id"], {
+        "prodotto_id": 4, "data_produzione": "2026-11-16",
+        "data_scadenza": "2026-11-23", "qta_prodotta": 60,
+        "consumi": [{"origine": "ingresso", "lotto_origine_id": 102, "quantita_usata": 3}],
+    })
+    assert nuovo["prodotto"] == "Bignè"
+    assert nuovo["codice_lotto"].startswith("BGN-")
+    # la giacenza del latte è tornata: il vecchio verbale non scarica più
+    assert conn.execute(
+        "SELECT quantita_residua FROM lotti_ingresso WHERE id = 100"
+    ).fetchone()["quantita_residua"] == 1.5
+
+
+def test_modifica_con_consumo_non_tracciato(conn):
+    conn.execute(
+        "INSERT INTO prodotti (id, nome, famiglia_id, non_tracciato, unita_misura) "
+        "VALUES (5, 'Sale', NULL, 1, 'kg')"
+    )
+    vecchio = registra_produzione(conn, _prod(consumi=[
+        {"origine": "ingresso", "lotto_origine_id": 100, "quantita_usata": 1.5},
+        {"origine": "non_tracciato", "prodotto_id": 5, "quantita_usata": 0.02},
+    ]))
+    nuovo = modifica_produzione(conn, vecchio["id"], _prod(consumi=[
+        {"origine": "ingresso", "lotto_origine_id": 100, "quantita_usata": 1.5},
+        {"origine": "non_tracciato", "prodotto_id": 5, "quantita_usata": 0.03},
+    ]))
+    nt = conn.execute(
+        "SELECT quantita_usata FROM consumi "
+        "WHERE lotto_interno_id = ? AND origine = 'non_tracciato'",
+        (nuovo["id"],),
+    ).fetchone()
+    assert nt["quantita_usata"] == 0.03
+
+
+def test_modifica_lotto_interno_inesistente_respinto(conn):
+    with pytest.raises(ErroreProduzione, match="inesistente"):
+        modifica_produzione(conn, 999, _prod())

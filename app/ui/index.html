@@ -501,7 +501,7 @@
 <!-- ================= NUOVA PRODUZIONE (modal, flusso guidato) ================= -->
 <div class="overlay" id="overlay-produzione" hidden>
   <div class="modal xl">
-    <h2>Nuova produzione</h2>
+    <h2 id="np-titolo">Nuova produzione</h2>
     <p class="sub">La ricetta propone i lotti da consumare (FEFO): tu al massimo correggi.</p>
 
     <div class="steps">
@@ -552,6 +552,7 @@
           <input type="hidden" id="np-qta-um-id">
           <div class="combo-dd" id="dd-npum" hidden></div>
         </div>
+        <div class="hint">RIFIN 75: cambiala e le righe della proposta (ricetta e aggiunte) si ricalcolano in proporzione. Con u.m. inconvertibili (teglie, porzioni) nessun ricalcolo.</div>
       </div>
     </div>
 

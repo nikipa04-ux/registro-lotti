@@ -1251,7 +1251,13 @@ async function apriDettaglioProduzione(id) {
       "<h2 style='margin-top:14px'>Usato in</h2>" + usato +
       "<div class='f-azioni'>" +
       '<button class="btn mini" id="prod-etichetta">🏷 Etichetta PDF</button>' +
+      (dati.usato_in.length
+        ? '<span class="muted" title="Il verbale non si riscrive finché il suo lotto è consumato da altre produzioni: si corregge prima quella più a valle">🔒 già usato in ' +
+          dati.usato_in.length + " produzione/i</span>"
+        : '<button class="btn sec mini" id="prod-modifica">✏️ Modifica</button>') +
       '<button class="btn sec mini rosso" id="prod-elimina">🗑 Elimina</button></div>';
+    const modBtn = $("prod-modifica");
+    if (modBtn) modBtn.addEventListener("click", () => apriFormProduzioneEdit(dati));
     // il PDF nasce già pronto: griglia di etichette sul foglio A4
     $("prod-etichetta").addEventListener("click", () => {
       window.open("/api/produzioni/" + id + "/etichetta.pdf", "_blank");
@@ -1293,6 +1299,7 @@ let RICETTA_DA_PRODUZIONE = null;  // prodotto_id quando la ricetta nasce dal fo
    La conversione è la stessa regola di um.py: solo g<->kg e ml<->lt. */
 let NP_UM = null, NP_UM_SCELTA = null;
 let NP_RESA_PREFILL = null;   // il default della ricetta, da svuotare se si cambia TIPO di u.m.
+let NP_QTA_BASE = null;   // RIFIN 75: a QUALE quantità prodotta corrispondono le righe caricate (la resa della ricetta, in u.m. canonica)
 
 function popolaUmQta(um) {
   NP_UM = um || null;
@@ -1309,6 +1316,9 @@ function popolaUmQta(um) {
 
 function apriFormProduzione() {
   $("overlay-produzione").hidden = false;
+  PRODUZIONE_IN_EDIT = null;   // RIFIN 76: si azzera (in MODIFICA lo rimette apriFormProduzioneEdit)
+  $("np-titolo").textContent = "Nuova produzione";
+  $("np-salva").textContent = "Salva produzione";
   $("np-errore").hidden = true;
   PROPOSTA = null;
   RIGHE = [];
@@ -1321,6 +1331,7 @@ function apriFormProduzione() {
   $("np-data").value = OGGI;
   $("np-scadenza").value = "";
   $("np-qta").value = "";
+  NP_QTA_BASE = null;
   $("np-ricetta").innerHTML = '<div class="loading">scegli il prodotto: la proposta FEFO comparirà qui</div>';
   $("qc-npprod").hidden = true;
   $("qc-npprod-nome").value = "";
@@ -1338,11 +1349,95 @@ let CANDIDATO_DA_PRODUZIONE = null;
 
 function chiudiFormProduzione() {
   $("overlay-produzione").hidden = true;
+  PRODUZIONE_IN_EDIT = null;
   // RIFIN 48: abbandonato il form produzione senza avergli dato la
   // ricetta: il candidato appena nato (zero storia) se ne va, il nome
   // resta libero. Se la ricetta l'aveva salvata, la variabile è nulla
   eliminaCandidatoAbbandonato(CANDIDATO_DA_PRODUZIONE);
   CANDIDATO_DA_PRODUZIONE = null;
+}
+
+/* RIFIN 76: modifica di un verbale già registrato. Il form della produzione
+   si riapre PRECOMPILATO dal verbale vero: ogni consumo torna alla sua riga
+   col suo lotto (assegnazione A MANO, per come è successo), le righe di
+   ricetta mai consumate restano escluse, le giacenze mostrate sono quelle
+   di DOPO l'annullamento del vecchio verbale (residua attuale + la parte
+   che torna indietro). Tutti i poteri del form restano: prodotto, date,
+   quantità (col ricalcolo proporzionale RIFIN 75), lotti, aggiunte. */
+let PRODUZIONE_IN_EDIT = null;
+
+async function apriFormProduzioneEdit(d) {
+  const l = d.lotto;
+  apriFormProduzione();
+  PRODUZIONE_IN_EDIT = l.id;
+  $("np-titolo").textContent = "Modifica produzione: " + l.codice_lotto;
+  $("np-salva").textContent = "Salva modifiche";
+  $("np-prodotto-id").value = String(l.prodotto_id);
+  $("np-prodotto").value = l.prodotto;
+  const p = PRODUCIBILI.find(x => x.id === l.prodotto_id) ||
+            PRODOTTI_LAB.find(x => x.id === l.prodotto_id) || null;
+  const umCanonica = p ? p.unita_misura : (l.um_canonica || "");
+  popolaUmQta(umCanonica);
+  $("np-um").textContent = umCanonica ? "(" + umCanonica + ")" : "";
+  if (l.um_prodotta && l.um_prodotta !== umCanonica) cambiaUmQta(l.um_prodotta);
+  $("np-qta").value = l.qta_prodotta != null ? l.qta_prodotta : "";
+  $("np-data").value = l.data_produzione;
+  $("np-scadenza").value = l.data_scadenza;
+
+  // proposta ATTUALE (righe di ricetta + pool FEFO). Se la ricetta nel
+  // frattempo è sparita il verbale si ricostruisce lo stesso, tutto da
+  // aggiunte: sarà il server, al salvataggio, a dire se serve la ricetta
+  PROPOSTA = null;
+  try {
+    const r = await fetch("/api/produzioni/proposta?prodotto_id=" + l.prodotto_id);
+    const dati = await r.json();
+    if (r.ok) PROPOSTA = dati;
+  } catch (e) { /* niente di irrecuperabile: il verbale sta nei consumi */ }
+  if (!PROPOSTA) PROPOSTA = { ricetta: {}, righe: [] };
+  // le righe di ricetta partono a ZERO: il verbale dirà quanto è stato usato
+  RIGHE = (PROPOSTA.righe || []).map(r => ({ ...r, qta: 0, attiva: true,
+    fonte: "ricetta", umSel: r.um_scritta || r.um || null, assegnazioni: [] }));
+
+  for (const c of d.deriva_da || []) {
+    let r = RIGHE.find(x => x.fonte === "ricetta" && x.nome === c.ingrediente);
+    if (!r) {
+      // ingrediente che la ricetta attuale non ha più (o mai avuto): nasce
+      // AGGIUNTA, così il verbale conserva la verità di quel giorno
+      r = { fonte: "aggiunta", nome: c.ingrediente, um: c.um, umSel: c.um || null,
+            ingrediente_id: c.prodotto_id != null ? c.prodotto_id : c.ingrediente_id,
+            non_tracciato: c.origine_raw === "non_tracciato",
+            densita: null, lotti: [], assegnazioni: [], qta: 0, attiva: true };
+      RIGHE.push(r);
+    }
+    r.qta = (r.qta || 0) + c.quantita_usata;
+    if (c.origine_raw !== "non_tracciato") {
+      // la giacenza com'è DOPO l'annullamento del vecchio verbale: residua
+      // attuale + la parte che torna (se il lotto non è in pool è perché
+      // l'aveva consumato proprio il verbale che si sta modificando)
+      const inPool = (r.lotti || []).find(x => x.id === c.lotto_origine_id);
+      const residua = (inPool ? inPool.quantita_residua : 0) + c.quantita_usata;
+      r.assegnazioni.push({
+        lotto: { id: c.lotto_origine_id, codice_lotto: c.codice_lotto,
+                 data_scadenza: c.data_scadenza, fornitore: c.fornitore || null,
+                 origine: c.origine_raw, prodotto: c.ingrediente, um: c.um,
+                 quantita_residua: residua },
+        quantita: c.quantita_usata,
+      });
+    }
+  }
+  // le righe di ricetta mai consumate dal verbale restano escluse
+  RIGHE.forEach(r => { if (r.fonte === "ricetta" && !(r.qta > 0)) r.attiva = false; });
+  // pool FEFO per le aggiunte tracciate (il pannello ⚖ le offre)
+  for (const r of RIGHE) {
+    if (r.fonte !== "aggiunta" || !r.ingrediente_id || r.non_tracciato) continue;
+    try {
+      const resp = await fetch("/api/produzioni/lotti?ingrediente_id=" + r.ingrediente_id);
+      if (resp.ok) r.lotti = await resp.json();
+    } catch (e) { r.lotti = []; }
+  }
+  NP_QTA_BASE = npQtaCanonica();   // RIFIN 75: il ricalcolo parte da QUESTA produzione
+  PANNELLO_ASSEGNA = null;
+  renderRighe();
 }
 
 $("btn-nuova-produzione").addEventListener("click", apriFormProduzione);
@@ -1421,6 +1516,39 @@ $("np-qta-um").addEventListener("blur", () => {
     campo.value = NP_UM_SCELTA || "";
   }, 220);
 });
+
+/* RIFIN 75: cambia la quantità prodotta -> le righe della proposta si
+   ricalcolano IN PROPORZIONE (ricetta E aggiunte: la scelta è di Nicolas).
+   La base è la resa della ricetta (NP_QTA_BASE): ogni ricalcolo la aggiorna,
+   così ricalcoli successivi restano coerenti. Con u.m. INCONVERTIBILE
+   (teglie, porzioni, pz) non esiste proporzione: il numero resta dell'operatore. */
+
+function npQtaCanonica() {
+  // il numero scritto, ricondotto in u.m. CANONICA del prodotto; null se
+  // manca o se l'operatore ha scelto un TIPO inconvertibile
+  const q = Number($("np-qta").value);
+  if (!q || q <= 0) return null;
+  if (!NP_UM || !NP_UM_SCELTA || NP_UM_SCELTA === NP_UM) return q;
+  const f = fattoreUm(NP_UM_SCELTA, NP_UM);
+  return f != null ? q * f : null;
+}
+
+function riscalaRigheAllaQtaProdotta() {
+  const canonica = npQtaCanonica();
+  if (canonica == null || !NP_QTA_BASE || canonica === NP_QTA_BASE) return;
+  const fattore = canonica / NP_QTA_BASE;
+  RIGHE.forEach(r => {
+    if (!r.attiva || !r.nome) return;   // niente righe escluse o aggiunte appena aperte
+    r.qta = Math.round(r.qta * fattore * 1000) / 1000;
+    if (r.assegnazioni)   // anche i lotti scelti a mano seguono la riga
+      r.assegnazioni = r.assegnazioni.map(a =>
+        ({ ...a, quantita: Math.round(a.quantita * fattore * 1000) / 1000 }));
+  });
+  NP_QTA_BASE = canonica;
+  renderRighe();
+}
+
+$("np-qta").addEventListener("change", riscalaRigheAllaQtaProdotta);
 
 creaCombo({
   input: $("np-prodotto"), tendina: $("dd-npprod"),
@@ -2090,6 +2218,7 @@ async function caricaProposta(prodotto_id) {
     // Prezzo di default della quantità prodotta: la resa della ricetta
     const resa = parseFloat((dati.ricetta.resa || "").replace(",", "."));
     if (resa && !$("np-qta").value) { $("np-qta").value = resa; NP_RESA_PREFILL = resa; }
+    NP_QTA_BASE = resa || null;   // RIFIN 75: le righe appena caricate corrispondono alla resa
     renderRighe();
   } catch (e) {
     $("np-ricetta").innerHTML = '<div class="warn">⚠ Il server non risponde' + motivoErrore(e) + '</div>';
@@ -2163,9 +2292,10 @@ async function salvaProduzione() {
   if (!consumi.length) return mostraErroreProduzione("Nessun consumo: una produzione senza consumi non è un verbale.");
 
   $("np-salva").disabled = true;
+  const inEdit = PRODUZIONE_IN_EDIT;   // RIFIN 76: PUT sul vecchio verbale
   try {
-    const risposta = await fetch("/api/produzioni", {
-      method: "POST",
+    const risposta = await fetch(inEdit ? "/api/produzioni/" + inEdit : "/api/produzioni", {
+      method: inEdit ? "PUT" : "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         prodotto_id: Number($("np-prodotto-id").value),
@@ -2182,7 +2312,13 @@ async function salvaProduzione() {
       return mostraErroreProduzione(msg);
     }
     chiudiFormProduzione();
-    flashProduzioni("Lotto " + corpo.codice_lotto + " creato: consumi registrati e giacenze scaricate.");
+    if (inEdit) {
+      flashProduzioni("Produzione modificata: verbale ricompilato, ora è il lotto " + corpo.codice_lotto + ".");
+      apriDettaglioProduzione(corpo.id);   // l'id può essere cambiato: si riapre sul lotto nuovo
+      sezioniCaricate.dashboard = false;
+    } else {
+      flashProduzioni("Lotto " + corpo.codice_lotto + " creato: consumi registrati e giacenze scaricate.");
+    }
     caricaProduzioni();
     sezioniCaricate.arrivi = false;   // le giacenze sono cambiate
     sezioniCaricate.magazzino = false;

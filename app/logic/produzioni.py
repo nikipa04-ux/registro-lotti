@@ -472,3 +472,40 @@ def elimina_produzione(conn, lotto_id):
             )
     conn.execute("DELETE FROM consumi WHERE lotto_interno_id = ?", (lotto_id,))
     conn.execute("DELETE FROM lotti_interni WHERE id = ?", (lotto_id,))
+
+
+def modifica_produzione(conn, lotto_id, dati):
+    """MODIFICA un verbale già registrato (RIFIN 76): si riapre il form
+    della produzione precompilato con TUTTI i suoi poteri (prodotto, date,
+    quantità, lotti, aggiunte), e il verbale si RICOMPILA così com'era
+    successo con i dati corretti.
+
+    L'ordine è quello delle protezioni:
+    1. se il lotto prodotto è già consumato da produzioni a VALLE il
+       verbale NON si riscrive (prima si corregge quella che l'ha usato);
+    2. si ANNULLA il vecchio verbale (elimina_produzione: le giacenze dei
+       lotti consumati tornano come prima, coi lotti azzerati va nella
+       foto come già sa fare);
+    3. si REGISTRA quello nuovo (registra_produzione: TUTTE le
+       validazioni, il codice lotto rinasce se cambia data o prodotto,
+       lo snapshot «ricetta modificata» si ricalcola sul verbale vero).
+    Se la registrazione respinge l'input, la transazione del chiamante
+    annulla tutto: il verbale vecchio non si perde mai.
+    """
+    lotto = conn.execute(
+        "SELECT id FROM lotti_interni WHERE id = ?", (lotto_id,)
+    ).fetchone()
+    if not lotto:
+        raise ErroreProduzione("Lotto interno inesistente")
+    usato_da = conn.execute(
+        "SELECT COUNT(*) AS n FROM consumi "
+        "WHERE origine = 'interno' AND lotto_origine_id = ?",
+        (lotto_id,),
+    ).fetchone()["n"]
+    if usato_da:
+        raise ErroreProduzione(
+            "Modifica protetta: il lotto è già usato in "
+            f"{usato_da} produzione/i (si corregge prima quella, la più a valle)"
+        )
+    elimina_produzione(conn, lotto_id)
+    return registra_produzione(conn, dati)

@@ -123,7 +123,7 @@ def dettaglio_produzione(lotto_id: int):
     con le quantità) e AVANTI (usato in), più l'etichetta calcolata."""
     with connessione() as conn:
         lotto = conn.execute(
-            "SELECT li.*, p.nome AS prodotto, "
+            "SELECT li.*, p.nome AS prodotto, p.unita_misura AS um_canonica, "
             "COALESCE(li.um_prodotta, p.unita_misura) AS um, f.nome AS famiglia "
             "FROM lotti_interni li "
             "JOIN prodotti p ON p.id = li.prodotto_id "
@@ -145,7 +145,9 @@ def dettaglio_produzione(lotto_id: int):
         for c in deriva:
             if c["origine"] == "ingresso":
                 src = conn.execute(
-                    "SELECT li.codice_lotto, p.nome AS ingrediente, p.unita_misura AS um, "
+                    "SELECT li.codice_lotto, li.data_scadenza, "
+                    "p.id AS ingrediente_id, p.nome AS ingrediente, "
+                    "p.unita_misura AS um, "
                     "f.nome AS fornitore FROM lotti_ingresso li "
                     "JOIN prodotti p ON p.id = li.prodotto_id "
                     "JOIN fornitori f ON f.id = li.fornitore_id WHERE li.id = ?",
@@ -156,7 +158,8 @@ def dettaglio_produzione(lotto_id: int):
                 # RIFIN 65: consumato senza lotto (sale, acqua): non c'è
                 # un codice lotto, c'è l'ingrediente e quanto se n'è usato
                 src = conn.execute(
-                    "SELECT NULL AS codice_lotto, p.nome AS ingrediente, "
+                    "SELECT NULL AS codice_lotto, NULL AS data_scadenza, "
+                    "p.id AS ingrediente_id, p.nome AS ingrediente, "
                     "p.unita_misura AS um, NULL AS fornitore "
                     "FROM prodotti p WHERE p.id = ?",
                     (c["prodotto_id"],),
@@ -164,14 +167,16 @@ def dettaglio_produzione(lotto_id: int):
                 tipo = "non tracciato"
             else:
                 src = conn.execute(
-                    "SELECT li.codice_lotto, p.nome AS ingrediente, p.unita_misura AS um, "
-                    "NULL AS fornitore FROM lotti_interni li "
+                    "SELECT li.codice_lotto, li.data_scadenza, "
+                    "p.id AS ingrediente_id, p.nome AS ingrediente, "
+                    "p.unita_misura AS um, NULL AS fornitore FROM lotti_interni li "
                     "JOIN prodotti p ON p.id = li.prodotto_id WHERE li.id = ?",
                     (c["lotto_origine_id"],),
                 ).fetchone()
                 tipo = "produzione interna"
             if src:
-                deriva_da.append({**dict(src), "origine": tipo, "quantita_usata": c["quantita_usata"]})
+                deriva_da.append({**dict(src), "origine": tipo, "origine_raw": c["origine"],
+                                  "quantita_usata": c["quantita_usata"]})
 
         # AVANTI: chi ha consumato questo lotto
         usato_in = [dict(u) for u in conn.execute(
@@ -229,6 +234,23 @@ def crea_produzione(dati: NuovaProduzione):
             lotto = registra_produzione(conn, dati.model_dump())
         except ErroreProduzione as e:
             # Nessuna scrittura parziale: il with esce con l'eccezione e annulla
+            raise HTTPException(422, str(e))
+        conn.commit()
+        return lotto
+
+
+@router.put("/{lotto_id}")
+def modifica(lotto_id: int, dati: NuovaProduzione):
+    """MODIFICA un verbale già registrato (RIFIN 76): giacenze del vecchio
+    verbale ripristinate e verbale ricompilato con tutte le validazioni.
+    Rifiutata se il lotto prodotto è già usato da produzioni a valle."""
+    from ..logic.produzioni import modifica_produzione
+
+    with connessione() as conn:
+        try:
+            lotto = modifica_produzione(conn, lotto_id, dati.model_dump())
+        except ErroreProduzione as e:
+            # nessuna scrittura parziale: il with esce con l'eccezione e annulla
             raise HTTPException(422, str(e))
         conn.commit()
         return lotto

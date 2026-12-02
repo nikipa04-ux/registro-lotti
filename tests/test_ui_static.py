@@ -134,3 +134,27 @@ def test_modifica_arrivi_wired_nellui():
     assert "apriFormArrivo(l)" in JS, "il pulsante non apre la modale precompilata"
     assert 'id="na-titolo"' in HTML, "il titolo della modale deve essere dinamico"
     assert '"PUT"' in JS, "salvaArrivo non distingue la modifica (PUT)"
+
+
+def test_cambio_qta_prodotta_riscala_le_righe_in_proporzione():
+    """RIFIN 75: cambia la quantità prodotta e le righe della proposta
+    (ricetta E aggiunte) si ricalcolano in proporzione alla resa della
+    ricetta. Il wiring sta tutto in app.js: qui si controlla che non
+    si stacchi."""
+    assert "function riscalaRigheAllaQtaProdotta" in JS, \
+        "manca la funzione di ricalcolo proporzionale"
+    assert 'addEventListener("change", riscalaRigheAllaQtaProdotta)' in JS, \
+        "np-qta non è collegato al ricalcolo proporzionale"
+    assert "NP_QTA_BASE" in JS, \
+        "manca la base del ricalcolo (la resa della ricetta, u.m. canonica)"
+
+
+def test_modifica_produzioni_wired_nellui():
+    """RIFIN 76: full edit del verbale. Dal dettaglio produzione il pulsante
+    Modifica apre il form PRECOMPILATO dal verbale, e il salvataggio fa
+    PUT sul vecchio lotto interno."""
+    assert 'id="prod-modifica"' in JS, "manca il pulsante Modifica nel dettaglio produzione"
+    assert "function apriFormProduzioneEdit" in JS, "manca la precompilazione del verbale"
+    assert "apriFormProduzioneEdit(dati)" in JS, "il pulsante non apre il form precompilato"
+    assert '"/api/produzioni/" + inEdit' in JS, "salvaProduzione non distingue la modifica (PUT)"
+    assert "origine_raw" in JS, "la precompilazione deve leggere l'origine vera dei consumi"
