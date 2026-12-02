@@ -11,6 +11,7 @@ import pytest
 
 from app import db
 from app.logic.foodcost import (
+    analisi_costi_lotto_interno,
     costo_lotto_interno,
     costo_ricetta,
     media_costo_ingrediente,
@@ -200,3 +201,89 @@ def test_costo_lotto_interno_senza_prezzo_nel_lotto(conn):
     conn.execute("UPDATE lotti_ingresso SET prezzo_unitario = NULL WHERE id = 102")
     conn.commit()
     assert costo_lotto_interno(conn, lotto["id"]) == 0
+
+
+# ---- RIFIN 81: analisi costi PER INGREDIENTE del verbale ----
+
+def test_analisi_costi_per_ingrediente_incidenza_e_semilavorato(conn):
+    """L'analisi del verbale brioche: UNA riga per ingrediente, ordinata
+    per costo decrescente, con prezzo unitario reale e INCIDENZA %:
+    farina 2 € (66,7%), crema semilavorato 1 € (33,3%), acqua 0 (0%).
+    Il costo per unità prodotta resta quello del foodcost."""
+    crema = registra_produzione(conn, {
+        "prodotto_id": 4, "data_produzione": OGGI,
+        "data_scadenza": "2026-11-20", "qta_prodotta": 2,
+        "consumi": [{"origine": "ingresso", "lotto_origine_id": 101,
+                     "quantita_usata": 2}],
+    })
+    brioche = registra_produzione(conn, {
+        "prodotto_id": 5, "data_produzione": OGGI,
+        "data_scadenza": "2026-11-20", "qta_prodotta": 60,
+        "consumi": [
+            {"origine": "ingresso", "lotto_origine_id": 100,
+             "quantita_usata": 1},
+            {"origine": "interno", "lotto_origine_id": crema["id"],
+             "quantita_usata": 1},
+            {"origine": "non_tracciato", "prodotto_id": 2,
+             "quantita_usata": 0.5},
+        ],
+    })
+    a = analisi_costi_lotto_interno(conn, brioche["id"])
+    assert a["totale"] == pytest.approx(3)
+    assert len(a["righe"]) == 3
+    farina, crema_r, acqua = a["righe"]
+    assert farina["nome"] == "Farina 00"
+    assert farina["costo"] == pytest.approx(2)
+    assert farina["incidenza"] == pytest.approx(200 / 3)
+    assert farina["prezzo_unitario"] == pytest.approx(2)
+    assert farina["quantita"] == pytest.approx(1)
+    assert farina["semilaborato"] is False
+    assert crema_r["nome"] == "Crema pasticcera"
+    assert crema_r["semilaborato"] is True
+    assert crema_r["costo"] == pytest.approx(1)
+    assert crema_r["prezzo_unitario"] == pytest.approx(1)
+    assert crema_r["incidenza"] == pytest.approx(100 / 3)
+    assert acqua["nome"] == "Acqua"
+    assert acqua["non_tracciato"] is True
+    assert acqua["costo"] == 0
+    assert acqua["incidenza"] == 0
+    assert a["mancanti"] == []
+
+
+def test_analisi_costi_aggrega_piu_lotti_e_segnala_mancanti(conn):
+    """FEFO: la produzione beve lo stesso ingrediente da DUE lotti ->
+    UNA riga sola col prezzo medio ponderato REALE dei lotti usati. E se
+    un lotto non ha prezzo in fattura: riga contato 0, tra i mancanti,
+    incidenza None quando il verbale non costa niente."""
+    lotto = registra_produzione(conn, {
+        "prodotto_id": 4, "data_produzione": OGGI,
+        "data_scadenza": "2026-11-20", "qta_prodotta": 3,
+        "consumi": [
+            # 2 lt dal lotto A a 1 € + 1 lt dal lotto B a 2,5 €
+            {"origine": "ingresso", "lotto_origine_id": 101,
+             "quantita_usata": 2},
+            {"origine": "ingresso", "lotto_origine_id": 102,
+             "quantita_usata": 1},
+        ],
+    })
+    a = analisi_costi_lotto_interno(conn, lotto["id"])
+    assert len(a["righe"]) == 1
+    r = a["righe"][0]
+    assert r["nome"] == "Latte intero"
+    assert r["quantita"] == pytest.approx(3)
+    # medio ponderato REALE sui lotti usati: (2*1 + 1*2,5) / 3 = 1,5
+    assert r["prezzo_unitario"] == pytest.approx(1.5)
+    assert r["costo"] == pytest.approx(4.5)
+    assert r["incidenza"] == pytest.approx(100)
+    assert a["mancanti"] == []
+
+    # stessa produzione ma la fattura del lotto B non ha prezzo
+    conn.execute("UPDATE lotti_ingresso SET prezzo_unitario = NULL WHERE id = 102")
+    conn.commit()
+    a2 = analisi_costi_lotto_interno(conn, lotto["id"])
+    assert len(a2["righe"]) == 1
+    r2 = a2["righe"][0]
+    assert r2["mancante"] is True
+    assert r2["prezzo_unitario"] == pytest.approx(1)
+    assert r2["costo"] == pytest.approx(2)
+    assert a2["mancanti"] == ["Latte intero"]

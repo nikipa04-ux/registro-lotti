@@ -1220,6 +1220,45 @@ async function apriDettaglioProduzione(id) {
       "<div class='det-riga'><span>" + esc(u.codice_lotto) + "</span>" +
       "<span>" + esc(u.data_produzione) + " · " + fmt(u.quantita_usata) + "</span></div>").join("") ||
       "<p class='muted'>non ancora utilizzato</p>";
+    // RIFIN 81: analisi costi PER INGREDIENTE calcolata dal backend:
+    // quantità, prezzo unitario reale medio ponderato, costo e incidenza %
+    const costi = dati.analisi_costi;
+    const analisiCosti = costi
+      ? "<h2 style='margin-top:14px'>💶 Analisi costi per ingrediente</h2>" +
+        "<table><tr><th>Ingrediente</th><th class='num'>Quantità</th>" +
+        "<th class='num'>Prezzo unitario</th><th class='num'>Costo</th>" +
+        "<th class='num'>Incidenza</th></tr>" +
+        costi.righe.map(r => {
+          const perc = r.incidenza != null ? Math.min(100, r.incidenza) : 0;
+          return "<tr>" +
+            "<td><b>" + esc(r.nome || "—") + "</b>" +
+            (r.semilaborato ? ' <span class="badge b-amber" title="Costo del suo verbale di produzione">semilavorato</span>' : "") +
+            (r.non_tracciato ? ' <span class="badge b-gray">non tracciato</span>' : "") +
+            (r.mancante ? ' <span class="badge b-amber" title="Nessun prezzo in fattura: contato 0">senza prezzo</span>' : "") +
+            "</td>" +
+            "<td class='num'>" + fmt(r.quantita) + " " + esc(r.um || "") + "</td>" +
+            "<td class='num'>" + eur(r.prezzo_unitario) + "</td>" +
+            "<td class='num'>" + eur(r.costo) + "</td>" +
+            "<td class='num'>" + (r.incidenza != null
+              ? r.incidenza.toFixed(1).replace(".", ",") + "% " +
+                "<span style='display:inline-block;width:56px;height:6px;background:#eee;vertical-align:middle;border-radius:3px'>" +
+                "<span style='display:inline-block;height:6px;width:" + perc.toFixed(1) +
+                "%;background:#c0392b;border-radius:3px'></span></span>"
+              : "—") +
+            "</td></tr>";
+        }).join("") +
+        "<tr><th>Totale</th><th></th><th></th><th class='num'>" +
+        eur(costi.totale) + "</th>" +
+        (dati.foodcost && dati.foodcost.costo_unita != null
+          ? "<th class='num'>" + eur(dati.foodcost.costo_unita) + " a " +
+            esc(l.um || "unità") + "</th>"
+          : "<th></th>") +
+        "</tr></table>" +
+        (costi.mancanti && costi.mancanti.length
+          ? "<div class='hint'>Senza prezzo in fattura (contati 0): " +
+            esc(costi.mancanti.join(", ")) + "</div>"
+          : "")
+      : "";
     const etich = dati.etichetta;
     const righeEtich = (etich.righe || []).map(r => "<li>" + esc(r.denominazione) + "</li>").join("");
     const allergeni = (etich.allergeni || []).length
@@ -1244,6 +1283,7 @@ async function apriDettaglioProduzione(id) {
             ? " · " + eur(dati.foodcost.costo_unita) + " a " + esc(l.um || "unità")
             : "") + "</b></div>"
         : "") +
+      analisiCosti +
       "<h2 style='margin-top:14px'>Deriva da (verbale dei consumi)</h2>" + deriva +
       "<h2 style='margin-top:14px'>Etichetta ingredienti calcolata</h2>" +
       "<p class='muted' style='margin:0 0 6px'>Ordine per quantità d'uso (Reg. UE 1169/2011): la quantità non si dichiara.</p>" +
@@ -3485,7 +3525,12 @@ function renderSchedaIngrediente(d) {
     "<div class='hint'>La dicitura dell'etichetta d'acquisto: finisce nell'etichetta dei prodotti finiti.</div></div>" +
     "<div><label>Marca abituale</label><input id='anag-marca' value='" + esc(d.marca || "") + "' placeholder='default degli arrivi'></div>" +
     "<div><label>Conservazione *</label><select id='anag-cons'>" + selezionaCons(d.conservazione) + "</select></div>" +
-    "<div><label>Unità di misura *</label><input id='anag-um' value='" + esc(d.unita_misura || "") + "'></div>" +
+    // RIFIN 80: tendina come in Produzioni/Arrivi: pool dell'anagrafica
+    // + ➕ Crea se l'u.m. è nuova (creata senza lasciare la scheda)
+    "<div><label>Unità di misura *</label>" +
+    "<div class='combo'><input id='anag-um' autocomplete='off' value='" + esc(d.unita_misura || "") + "' placeholder='cerca o crea…'>" +
+    "<div class='combo-dd' id='anag-um-dd' hidden></div></div>" +
+    "<div class='hint'>Scegli dalla tendina: se l'u.m. è nuova, il ➕ in fondo la crea in Anagrafiche e la seleziona.</div></div>" +
     "<div><label>Densità g/ml (liquidi)</label><input id='anag-densita' type='number' step='0.001' min='0' value='" + (d.densita || "") + "' placeholder='es. 1,03'>" +
     "<div class='hint'>RIFIN 51: col la densità dichiarata puoi scrivere i grammi anche su un liquido in litri.</div></div>" +
     "<div><label>Sigla (per i lotti in arrivo)</label><input id='anag-sigla' class='mono' value='" + esc(d.sigla || "") + "'></div>" +
@@ -3505,6 +3550,24 @@ function renderSchedaIngrediente(d) {
     "<button class='btn sec mini rosso' id='anag-elimina'>🗑 Elimina</button></div>";
   renderChipsAllergeni("anag-chips", ANAG_ATTIVI, true);
   wireChipsDettaglio();
+  // RIFIN 80: tendina u.m. della scheda: pool completo (sistema + anagrafica).
+  // Il salvataggio legge il TESTO del campo come prima: zero backend.
+  creaCombo({
+    input: $("anag-um"), tendina: $("anag-um-dd"), idNascosto: { value: "" },
+    pool: poolUmCombo,
+    gruppo: u => GRUPPO_UM[u.nome] === "massa" ? "⚖ Massa (g ↔ kg)" :
+                GRUPPO_UM[u.nome] === "volume" ? "🧪 Volume (ml ↔ lt)" :
+                "🥣 Laboratorio (non converte)",
+    onCrea: creaUmDaScheda
+  });
+  // il pool ha bisogno delle u.m. d'anagrafica: se la sessione non le ha mai
+  // caricate (anagrafiche aperte senza passare da Produzioni), le scarica ora:
+  // la tendina si riempie da sola appena arrivano
+  if (!UMS.length)
+    fetch("/api/anagrafiche/unita-misura")
+      .then(r => r.ok ? r.json() : [])
+      .then(u => { if (!UMS.length) UMS = u; })
+      .catch(() => {});
   wireSalvaElimina({
     id: d.id,
     corpo: () => ({
@@ -3523,6 +3586,34 @@ function renderSchedaIngrediente(d) {
     tipo: "ingrediente",
     nomeConferma: d.nome,
   });
+}
+
+/* RIFIN 80: ➕ Crea della tendina u.m. nella scheda ingrediente: crea
+   l'u.m. in Anagrafiche senza lasciare la scheda, la seleziona subito;
+   la card ⚖️ la rivedrà al prossimo passaggio (sezioniCaricate resettato). */
+async function creaUmDaScheda(nome) {
+  if (!nome) return mostraErroreSchedaAnag("Inserisci un nome.");
+  try {
+    const r = await fetch("/api/anagrafiche/unita-misura", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ nome })
+    });
+    const corpo = await r.json().catch(() => ({}));
+    if (!r.ok) return mostraErroreSchedaAnag(typeof corpo.detail === "string" ? corpo.detail : "Creazione rifiutata.");
+    if (!UMS.some(u => u.id === corpo.id)) UMS.push(corpo);
+    if (!ANAG_UM.some(u => u.id === corpo.id)) ANAG_UM.push(corpo);
+    sezioniCaricate.anagrafiche = false;
+    $("anag-um").value = corpo.nome;
+    flashAnagrafiche("U.m. creata: ora è nell'elenco delle unità.");
+  } catch (e) {
+    mostraErroreSchedaAnag("Il server non risponde" + motivoErrore(e));
+  }
+}
+
+function mostraErroreSchedaAnag(testo) {
+  $("anag-errore").textContent = testo;
+  $("anag-errore").hidden = false;
 }
 
 function renderSchedaProdotto(d) {

@@ -199,3 +199,29 @@ def test_copia_ricetta_wired_nellui():
     # con la "e": renderRigheRicetta() e' un ReferenceError che lasciava
     # il form aperto con le righe NON disegnate
     assert "renderRigheRicetta(" not in JS, "renderRigheRicetta non esiste: e' renderRigheRicette"
+
+
+def test_um_ingrediente_wired_nellui():
+    """RIFIN 80: nella scheda ingrediente il campo u.m. non e' piu' testo
+    libero: tendina col pool dell'anagrafica (poolUmCombo) e ➕ Crea se
+    l'u.m. e' nuova (creata senza lasciare la scheda e selezionata)."""
+    assert "anag-um-dd" in JS, "manca la tendina u.m. nella scheda ingrediente"
+    assert "creaUmDaScheda" in JS, "manca la creazione rapida u.m. dalla scheda"
+    assert "onCrea: creaUmDaScheda" in JS, "la tendina u.m. non offre il piu Crea"
+    assert "poolUmCombo" in JS, "la tendina u.m. non usa il pool dell'anagrafica"
+    assert "unita-misura\", {\n      method: \"POST\"" in JS or \
+        '"/api/anagrafiche/unita-misura"' in JS, "la creazione u.m. non chiama l'API"
+
+
+def test_analisi_costi_wired_nellui():
+    """RIFIN 81: il dettaglio produzione mostra l'analisi costi PER
+    INGREDIENTE (quantita', prezzo unitario reale, costo, incidenza %)
+    calcolata dal backend. Qui si controlla che il wiring non si stacchi,
+    UI e API insieme."""
+    assert "dati.analisi_costi" in JS, "il dettaglio non legge il blocco analisi_costi"
+    assert "Analisi costi per ingrediente" in JS, "manca la sezione analisi costi"
+    assert "incidenza" in JS, "manca la colonna incidenza"
+    assert "mancanti" in JS, "l'analisi non segnala gli ingredienti senza prezzo"
+    api = (Path(__file__).resolve().parent.parent / "app" / "api" /
+           "produzioni.py").read_text(encoding="utf-8")
+    assert "analisi_costi" in api, "l'API del dettaglio non espone analisi_costi"

@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 from ..db import connessione
 from ..logic.etichetta import etichetta
-from ..logic.foodcost import costo_lotto_interno
+from ..logic.foodcost import analisi_costi_lotto_interno, costo_lotto_interno
 from ..logic.etichetta_pdf import (
     ErroreEtichetta,
     etichetta_pdf,
@@ -191,6 +191,9 @@ def dettaglio_produzione(lotto_id: int):
         # prezzo della SUA fattura (semilavorati: costo del loro verbale,
         # non tracciati: 0); costo per unità sulla quantità prodotta
         costo = costo_lotto_interno(conn, lotto_id)
+        # RIFIN 81: analisi PER INGREDIENTE calcolata qui in backend:
+        # quantità, prezzo reale medio ponderato, costo e incidenza %
+        analisi = analisi_costi_lotto_interno(conn, lotto_id)
         qta_p = riga.get("qta_prodotta")
         return {
             "lotto": riga,
@@ -200,6 +203,7 @@ def dettaglio_produzione(lotto_id: int):
                 "costo": costo,
                 "costo_unita": (costo / qta_p) if qta_p else None,
             },
+            "analisi_costi": analisi,
             "etichetta": {
                 "righe": [{"denominazione": r["denominazione"]} for r in risultato["righe"]],
                 "allergeni": risultato["allergeni"],
