@@ -42,13 +42,13 @@ def esporta_arrivi(testo: str = "", fornitore_id: int = 0,
         "arrivi", "Arrivi",
         ["Prodotto", "Marca", "Lotto", "Fornitore", "Arrivo", "Scadenza",
          "Giorni", "Quantità", "U.m.", "Giacenza", "Prezzo €", "IVA %",
-         "Totale €", "Totale+IVA €", "Nota"],
+         "Totale €", "Nota"],
         [[r["prodotto"], r["marca_effettiva"], r["codice_lotto"], r["fornitore"],
           r["data_arrivo"], r["data_scadenza"], r["giorni"], r["quantita"],
           r["um"], r["quantita_residua"], r["prezzo_unitario"], r["iva"],
-          r["totale"], r["totale_iva"], r["nota"]]
+          r["totale"], r["nota"]]
          for r in righe],
-        [26, 16, 14, 20, 11, 11, 7, 9, 6, 9, 9, 6, 9, 11, 30],
+        [26, 16, 14, 20, 11, 11, 7, 9, 6, 9, 9, 6, 9, 30],
     )
 
 

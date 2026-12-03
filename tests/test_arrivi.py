@@ -350,3 +350,26 @@ def test_modifica_valida_come_la_registrazione(conn):
                         (lotto["id"],)).fetchone()
     assert riga["codice_lotto"] == "L2607A"
     assert riga["quantita"] == 10
+
+
+# ---- RIFIN 82: il TOTALE esente IVA della fattura: il prezzo si ricava ----
+
+def test_totale_della_consegna_calcola_il_prezzo_unitario(conn):
+    lotto = registra_arrivo(conn, arrivo(quantita=12, totale=45.0))
+    assert lotto["prezzo_unitario"] == pytest.approx(3.75)   # 45 / 12
+
+
+def test_totale_e_prezzo_insieme_respinti(conn):
+    with pytest.raises(ErroreArrivo, match="solo uno dei due"):
+        registra_arrivo(conn, arrivo(totale=45.0, prezzo_unitario=3.0))
+
+
+def test_totale_zero_respinto(conn):
+    with pytest.raises(ErroreArrivo, match="maggiore di zero"):
+        registra_arrivo(conn, arrivo(totale=0))
+
+
+def test_modifica_con_totale_ricalcola_il_prezzo(conn):
+    lotto = registra_arrivo(conn, arrivo(quantita=10, prezzo_unitario=2.0))
+    riga = modifica_arrivo(conn, lotto["id"], arrivo(quantita=10, totale=30.0))
+    assert riga["prezzo_unitario"] == pytest.approx(3.0)   # 30 / 10

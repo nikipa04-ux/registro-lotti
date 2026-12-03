@@ -471,14 +471,22 @@
 
     <div class="f-row">
       <div class="f-campo">
+        <label for="na-totale">Totale € (esente IVA, facoltativo)</label>
+        <input id="na-totale" type="number" step="0.01" min="0">
+      </div>
+      <div class="f-campo">
         <label for="na-prezzo">Prezzo unitario € (facoltativo)</label>
         <input id="na-prezzo" type="number" step="0.01" min="0">
       </div>
       <div class="f-campo">
-        <label for="na-iva">IVA % (facoltativa)</label>
+        <label for="na-iva">IVA % (solo informativa)</label>
         <input id="na-iva" type="number" step="1" min="0" max="100">
       </div>
     </div>
+    <div class="hint">Riempi UNO dei due (RIFIN 82): se scrivi il TOTALE della
+      consegna, il prezzo unitario si calcola da solo dividendo per la quantità
+      (e viceversa). Il totale è già quello definitivo: l'IVA non entra nei
+      calcoli, è solo un'informazione.</div>
 
     <div class="f-campo">
       <label for="na-nota">Nota di prodotto (facoltativa)</label>
@@ -803,6 +811,49 @@
     <div class="f-azioni">
       <button class="btn sec" id="dens-chiudi">Chiudi</button>
       <button class="btn" id="dens-aggiungi">Aggiungi</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= STAMPA ETICHETTA (RIFIN 84) ================= -->
+<div class="overlay" id="overlay-stampa" hidden>
+  <div class="modal">
+    <h2>🖨️ Stampa etichetta</h2>
+    <p class="sub">Scegli la stampante: l'anteprima segue il nastro di quella scelta. Il lotto interno è già dentro il footer dell'etichetta.</p>
+    <div class="chips" id="stampa-chips"></div>
+    <div class="f-row">
+      <div class="f-campo">
+        <label for="stampa-lunghezza">Lunghezza nastro (mm)</label>
+        <input id="stampa-lunghezza" type="number" min="20" max="1000" step="1" placeholder="automatica" autocomplete="off">
+        <div class="hint">Vuoto = lunghezza automatica (quanto serve il testo). Il nastro DK-22205 è continuo: scrivi i millimetri e l'etichetta esce di quella lunghezza.</div>
+      </div>
+    </div>
+    <div class="f-row">
+      <div class="f-campo">
+        <label for="stampa-font-titolo">Font titolo (mm)</label>
+        <input id="stampa-font-titolo" type="number" min="0.1" max="8" step="0.1" autocomplete="off">
+        <div class="hint">Il nome del prodotto.</div>
+      </div>
+      <div class="f-campo">
+        <label for="stampa-font-ingredienti">Font ingredienti (mm)</label>
+        <input id="stampa-font-ingredienti" type="number" min="0.1" max="8" step="0.1" autocomplete="off">
+        <div class="hint">L'elenco: da qui scala anche "INGREDIENTI:".</div>
+      </div>
+      <div class="f-campo">
+        <label for="stampa-font-footer">Font footer (mm)</label>
+        <input id="stampa-font-footer" type="number" min="0.1" max="8" step="0.1" autocomplete="off">
+        <div class="hint">Lotto, date e conservazione.</div>
+      </div>
+    </div>
+    <div class="f-row">
+      <button class="btn mini sec" id="stampa-font-salva">💾 Salva come predefiniti</button>
+      <span class="muted" id="stampa-font-esito"></span>
+    </div>
+    <div id="stampa-errore" class="f-errore" hidden></div>
+    <div class="stampa-anteprima-box"><img id="stampa-anteprima" alt="Anteprima dell'etichetta"></div>
+    <div class="f-azioni">
+      <button class="btn sec" id="stampa-annulla">Annulla</button>
+      <button class="btn" id="stampa-conferma">Stampa</button>
     </div>
   </div>
 </div>

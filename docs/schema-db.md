@@ -82,7 +82,7 @@ CREATE TABLE lotti_ingresso (
     quantita REAL,
     quantita_residua REAL,              -- aggiunta magazzino: giacenza del lotto, scaricata dai consumi
     prezzo_unitario REAL,               -- costo d'acquisto per unità di misura
-    iva REAL,                           -- aliquota % (4 / 10 / 22): totale e totale con IVA sono calcolati, non memorizzati
+    iva REAL,                           -- aliquota % (4 / 10 / 22): solo informativa (RIFIN 82), non entra nei calcoli
     UNIQUE (prodotto_id, codice_lotto, fornitore_id)
 );
 
@@ -182,7 +182,8 @@ CREATE TABLE IF NOT EXISTS impostazioni (
     valore TEXT
 );
 -- chiavi note: 'produttore_ragione_sociale', 'produttore_indirizzo',
--- 'produttore_piva'
+-- 'produttore_piva', 'rifin83_prezzi_storici' (flag della migrazione
+-- una tantum che divide i prezzi degli arrivi storici per la quantità)
 ```
 
 ## Indici per le query di tracciabilità

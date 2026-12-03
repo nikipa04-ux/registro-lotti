@@ -143,10 +143,10 @@ def allergeni_da_ricetta(conn, prodotto_id, _visti=None):
     return sorted(nomi)
 
 
-def _totali(r):
-    """Totale e totale+IVA: CALCOLATI (nel DB solo prezzo e IVA)."""
-    totale = (r["quantita"] or 0) * (r["prezzo_unitario"] or 0)
-    return totale, totale * (1 + (r["iva"] or 0) / 100)
+def _totale(r):
+    """Totale CALCOLATO (nel DB solo prezzo e IVA). RIFIN 82: l'IVA è solo
+    informativa, non entra in nessun calcolo."""
+    return (r["quantita"] or 0) * (r["prezzo_unitario"] or 0)
 
 
 def _arrivi_recenti(conn, where, param):
@@ -158,7 +158,7 @@ def _arrivi_recenti(conn, where, param):
         param,
     ).fetchall():
         r = dict(r)
-        r["totale"], r["totale_iva"] = _totali(r)
+        r["totale"] = _totale(r)
         righe.append(r)
     return righe
 

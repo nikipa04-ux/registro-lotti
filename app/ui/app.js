@@ -159,11 +159,10 @@ function renderArrivi(dati) {
     const marca = r.marca_effettiva
       ? '<span class="badge b-gray">🏷 ' + esc(r.marca_effettiva) + '</span>' : "—";
     const prezzi = r.prezzo_unitario == null
-      ? "<td class='num'>—</td><td class='num'>—</td><td class='num'>—</td><td class='num'>—</td>"
+      ? "<td class='num'>—</td><td class='num'>—</td><td class='num'>—</td>"
       : "<td class='num'>" + eur(r.prezzo_unitario) + "</td>" +
         "<td class='num'>" + eur(r.totale) + "</td>" +
-        "<td class='num'><span class='badge b-gray'>" + fmt(r.iva) + "%</span></td>" +
-        "<td class='num'><b>" + eur(r.totale_iva) + "</b></td>";
+        "<td class='num'><span class='badge b-gray'>" + fmt(r.iva) + "%</span></td>";
     return '<tr data-id="' + r.id + '">' +
       "<td><b>" + esc(r.prodotto) + "</b></td>" +
       "<td>" + marca + "</td>" +
@@ -177,8 +176,8 @@ function renderArrivi(dati) {
   $("tabella-arrivi").innerHTML =
     "<table><tr><th>Prodotto</th><th>Marca</th><th>Lotto</th><th>Fornitore</th>" +
     "<th>Arrivo</th><th>Scadenza</th><th>Q.tà</th>" +
-    "<th class='num'>Prezzo unit.</th><th class='num'>Totale</th><th class='num'>IVA</th>" +
-    "<th class='num'>Totale + IVA</th></tr>" + corpo + "</table>";
+    "<th class='num'>Prezzo unit.</th><th class='num'>Totale</th><th class='num'>IVA</th></tr>" +
+    corpo + "</table>";
   document.querySelectorAll("#tabella-arrivi tr[data-id]").forEach(tr =>
     tr.addEventListener("click", () => apriDettaglioArrivo(Number(tr.dataset.id))));
 }
@@ -243,7 +242,7 @@ async function apriDettaglioArrivo(id) {
       (l.prezzo_unitario != null
         ? "<div class='det-riga'><span>Costo</span><b>€ " + fmt(l.prezzo_unitario) + "/" + esc(l.um || "u.m.") +
           (l.iva != null ? " + IVA " + fmt(l.iva) + "%" : "") + " · totale " + eur(l.totale) +
-          " → " + eur(l.totale_iva) + "</b></div>" : "") +
+          "</b></div>" : "") +
       "<h2 style='margin-top:14px'>Usato in</h2>" + usato +
       "<div class='f-azioni'>" +
       '<button class="btn sec mini" id="arr-modifica">✏️ Modifica</button>' +
@@ -365,6 +364,27 @@ document.addEventListener("mousedown", (e) => {
 
 let ARRIVO_IN_EDIT = null;   // id del lotto quando si MODIFICA, null se nuovo (RIFIN 74)
 
+// RIFIN 82: Totale e Prezzo unitario sono CAMPI COLLEGATI: ne riempi uno e
+// l'altro si calcola da solo. Il TOTALE esente IVA della fattura non si
+// tocca mai: il prezzo unitario si ricava DIVIDENDO per la quantità.
+let NA_ULTIMO_PREZZO = null;   // "totale" | "prezzo" | null: l'ultimo riempito a mano
+
+function naPrezziCollegati(campo) {
+  NA_ULTIMO_PREZZO = campo;
+  const q = Number($("na-quantita").value);
+  if (campo === "totale") {
+    const t = $("na-totale").value;
+    if (t === "") { $("na-prezzo").value = ""; NA_ULTIMO_PREZZO = null; return; }
+    $("na-prezzo").value = q > 0
+      ? Math.round((Number(t) / q) * 10000) / 10000 : "";
+  } else {
+    const p = $("na-prezzo").value;
+    if (p === "") { $("na-totale").value = ""; NA_ULTIMO_PREZZO = null; return; }
+    $("na-totale").value = q > 0
+      ? Math.round(Number(p) * q * 100) / 100 : "";
+  }
+}
+
 function apriFormArrivo(l = null) {
   // l = dettaglio del lotto (modifica) oppure null (nuovo arrivo):
   // stessa modale, stessi controlli, come fa la pagina ricette
@@ -391,6 +411,10 @@ function apriFormArrivo(l = null) {
     $("na-scadenza").value = l.data_scadenza;
     $("na-quantita").value = l.quantita;
     $("na-prezzo").value = l.prezzo_unitario != null ? l.prezzo_unitario : "";
+    // RIFIN 82: totale e prezzo unitario collegati; in MODIFICA la fonte di
+    // verità resta il prezzo unitario salvato (il totale è ricalcolato)
+    $("na-totale").value = l.totale != null ? l.totale : "";
+    NA_ULTIMO_PREZZO = "prezzo";
     $("na-iva").value = l.iva != null ? l.iva : "";
     $("na-nota").value = l.nota || "";
     $("na-lotto").focus();
@@ -399,7 +423,8 @@ function apriFormArrivo(l = null) {
   $("na-titolo").textContent = "Nuovo arrivo";
   $("na-salva").textContent = "Salva arrivo";
   $("na-arrivo").value = OGGI;      // default: oggi, come lo vede il server
-  ["na-scadenza", "na-quantita", "na-prezzo", "na-iva", "na-nota"].forEach(id => $(id).value = "");
+  ["na-scadenza", "na-quantita", "na-prezzo", "na-totale", "na-iva", "na-nota"].forEach(id => $(id).value = "");
+  NA_ULTIMO_PREZZO = null;
   $("na-prodotto").focus();
 }
 
@@ -408,6 +433,12 @@ function chiudiFormArrivo() { $("overlay-arrivo").hidden = true; }
 $("btn-nuovo-arrivo").addEventListener("click", () => apriFormArrivo());
 $("btn-nuovo-arrivo-dash").addEventListener("click", () => { mostraSezione("arrivi"); apriFormArrivo(); });
 $("na-annulla").addEventListener("click", chiudiFormArrivo);
+// RIFIN 82: totale/prezzo collegati (e ricalcolo quando cambia la quantità)
+$("na-totale").addEventListener("input", () => naPrezziCollegati("totale"));
+$("na-prezzo").addEventListener("input", () => naPrezziCollegati("prezzo"));
+$("na-quantita").addEventListener("input", () => {
+  if (NA_ULTIMO_PREZZO) naPrezziCollegati(NA_ULTIMO_PREZZO);
+});
 $("overlay-arrivo").addEventListener("click", (e) => { if (e.target === e.currentTarget) chiudiFormArrivo(); });
 
 // La marca dell'anagrafica è solo un DEFAULT: nel lotto consegnato può cambiare
@@ -601,7 +632,13 @@ async function salvaArrivo() {
         data_scadenza: $("na-scadenza").value,
         quantita: quantita,
         marca: $("na-marca").value.trim() || null,
-        prezzo_unitario: $("na-prezzo").value === "" ? null : Number($("na-prezzo").value),
+        // RIFIN 82: si manda SOLO il campo riempito a mano: l'altro è derivato
+        prezzo_unitario: NA_ULTIMO_PREZZO === "totale"
+          ? null
+          : ($("na-prezzo").value === "" ? null : Number($("na-prezzo").value)),
+        totale: NA_ULTIMO_PREZZO === "totale" && $("na-totale").value !== ""
+          ? Number($("na-totale").value)
+          : null,
         iva: $("na-iva").value === "" ? null : Number($("na-iva").value),
         nota: $("na-nota").value.trim() || null,
       }),
@@ -1046,7 +1083,7 @@ async function apriSchedaLottoMagazzino(id, daEsauriti = false) {
       (l.prezzo_unitario != null
         ? "<div class='det-riga'><span>Costo</span><b>€ " + fmt(l.prezzo_unitario) + "/" + esc(l.um || "u.m.") +
           (l.iva != null ? " + IVA " + fmt(l.iva) + "%" : "") + " · totale " + eur(l.totale) +
-          " → " + eur(l.totale_iva) + "</b></div>" : "") +
+          "</b></div>" : "") +
       (l.data_esaurimento
         ? "<div class='det-riga'><span>Esaurito il</span><b>" + esc(l.data_esaurimento) +
           "</b> <span class='badge b-red'>0 azzerato</span></div>" : "") +
@@ -1291,6 +1328,7 @@ async function apriDettaglioProduzione(id) {
       "<h2 style='margin-top:14px'>Usato in</h2>" + usato +
       "<div class='f-azioni'>" +
       '<button class="btn mini" id="prod-etichetta">🏷 Etichetta PDF</button>' +
+      '<button class="btn mini" id="prod-stampa">🖨️ Stampa etichetta</button>' +
       (dati.usato_in.length
         ? '<span class="muted" title="Il verbale non si riscrive finché il suo lotto è consumato da altre produzioni: si corregge prima quella più a valle">🔒 già usato in ' +
           dati.usato_in.length + " produzione/i</span>"
@@ -1313,6 +1351,9 @@ async function apriDettaglioProduzione(id) {
       }
       window.open(url, "_blank");
     });
+    // RIFIN 84: stampa su Brother QL-700 / Dymo LabelWriter con anteprima
+    // del nastro; il rendering vive in app/stampa (modulo isolato)
+    $("prod-stampa").addEventListener("click", () => apriDialogoStampa(dati, l));
     $("prod-elimina").addEventListener("click", async () => {
       // eliminazione protetta: rifiutata se il lotto interno è consumato da altre produzioni
       if (!confirm("Eliminare la produzione " + l.codice_lotto + " (" + l.prodotto +
@@ -2384,6 +2425,237 @@ async function salvaProduzione() {
 
 $("np-salva").addEventListener("click", salvaProduzione);
 
+/* ============ Stampa etichetta (RIFIN 84/85) ============
+   Dal dettaglio produzione si stampa l'etichetta ingredienti su due
+   marche (Brother QL a nastro continuo, Dymo LabelWriter via coda di
+   stampa). Il rendering è del SERVER (app/stampa): qui si scelgono la
+   stampante e si spediscono i dati GIÀ calcolati del verbale, così
+   l'etichetta stampata è la stessa del PDF. La LUNGHEZZA del nastro
+   (RIFIN 85) si chiede qui: vuoto = automatica, i millimetri = fissa. */
+let STAMPA_CORPO = null;      // l'etichetta del verbale aperto
+let STAMPA_SELEZIONE = "";    // la stampante scelta
+let STAMPA_URL_IMG = null;    // object URL dell'anteprima corrente
+let STAMPA_LISTA = [];        // le stampanti col loro config (font compresi)
+
+function chiudiDialogoStampa() {
+  $("overlay-stampa").hidden = true;
+  if (STAMPA_URL_IMG) { URL.revokeObjectURL(STAMPA_URL_IMG); STAMPA_URL_IMG = null; }
+}
+
+function apriDialogoStampa(dati, l) {
+  // cabla il verbale sui campi neutri della stampa: denominazioni
+  // legali già fuse, allergeni ereditati, il lotto del server
+  const etich = dati.etichetta || {};
+  STAMPA_CORPO = {
+    nome_prodotto: l.prodotto,
+    ingredienti: (etich.righe || []).map(r => r.denominazione),
+    allergeni: etich.allergeni || [],
+    codice_lotto: l.codice_lotto,
+    data_produzione: l.data_produzione,
+    data_scadenza: l.data_scadenza,
+  };
+  STAMPA_SELEZIONE = "";
+  STAMPA_LISTA = [];
+  $("stampa-lunghezza").value = "";   // RIFIN 85: parte automatica
+  $("stampa-font-esito").textContent = "";
+  $("stampa-anteprima").removeAttribute("src");
+  $("stampa-errore").hidden = true;
+  $("overlay-stampa").hidden = false;
+  caricaStampantiDialogo();
+}
+
+function leggiLunghezzaStampa() {
+  // RIFIN 85: il campo è vuoto o un numero di millimetri; lettere o
+  // valori assurdi tornano null = lunghezza AUTOMATICA (i limiti veri
+  // li decide il server, col messaggio giusto)
+  const v = $("stampa-lunghezza").value.replace(",", ".").trim();
+  if (!v) return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function applicaFontDellaStampa(cfg) {
+  // RIFIN 86: i campi font partono dai PREDEFINITI della stampante
+  // scelta (config stampanti.toml): cambiando chip si ricaricano
+  if (!cfg) return;
+  $("stampa-font-titolo").value = cfg.font_titolo_mm;
+  $("stampa-font-ingredienti").value = cfg.font_ingredienti_mm;
+  $("stampa-font-footer").value = cfg.font_footer_mm;
+  $("stampa-font-esito").textContent = "";
+}
+
+function leggiFontStampa() {
+  // RIFIN 86: i tre campi in mm; vuoto = null = il server usa il
+  // predefinito della stampante (merge a tre livelli nel backend)
+  const leggi = (id) => {
+    const v = $(id).value.replace(",", ".").trim();
+    if (!v) return null;
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
+  return {
+    font_titolo_mm: leggi("stampa-font-titolo"),
+    font_ingredienti_mm: leggi("stampa-font-ingredienti"),
+    font_footer_mm: leggi("stampa-font-footer"),
+  };
+}
+
+function corpoStampaCorrente() {
+  return Object.assign({}, STAMPA_CORPO,
+    { altezza_mm: leggiLunghezzaStampa() }, leggiFontStampa());
+}
+
+async function salvaFontPredefiniti() {
+  // RIFIN 86: mette i tre valori nel config della stampante scelta:
+  // restano lì anche dopo il riavvio, riga per riga nel toml
+  if (!STAMPA_SELEZIONE) return;
+  const esito = $("stampa-font-esito");
+  const font = leggiFontStampa();
+  if (font.font_titolo_mm === null || font.font_ingredienti_mm === null ||
+      font.font_footer_mm === null) {
+    esito.textContent = "⚠ compila tutti e tre i campi font";
+    return;
+  }
+  esito.textContent = "salvo…";
+  try {
+    const r = await fetch("/api/stampa/stampanti/" +
+      encodeURIComponent(STAMPA_SELEZIONE) + "/font", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(font),
+      });
+    if (!r.ok) {
+      const d = await r.json().catch(() => null);
+      throw new Error((d && d.detail) || ("salvataggio non riuscito (" + r.status + ")"));
+    }
+    esito.textContent = "✔ salvati per \"" + STAMPA_SELEZIONE + "\"";
+    // la lista interna segue: alla prossima apertura del dialogo i
+    // campi partono già dai valori nuovi
+    const cfg = STAMPA_LISTA.find(s => s.nome === STAMPA_SELEZIONE);
+    if (cfg) Object.assign(cfg, font);
+  } catch (e) {
+    esito.textContent = "⚠ " + e.message;
+  }
+}
+
+async function caricaStampantiDialogo() {
+  const chips = $("stampa-chips");
+  chips.innerHTML = '<span class="muted">cerco le stampanti configurate…</span>';
+  try {
+    const r = await fetch("/api/stampa/stampanti");
+    if (!r.ok) throw new Error("elenco non riuscito (" + r.status + ")");
+    const lista = (await r.json()).stampanti || [];
+    if (!lista.length) {
+      chips.innerHTML = '<span class="muted">Nessuna stampante configurata: copia ' +
+        "config/stampanti.example.toml come config/stampanti.toml e riavvia.</span>";
+      return;
+    }
+    STAMPA_LISTA = lista;
+    chips.innerHTML = lista.map(s =>
+      '<span class="chip-stampante" data-nome="' + esc(s.nome) + '" title="' +
+      esc(s.marca) + " · nastro " + esc(String(s.larghezza_mm)) + ' mm">' +
+      esc(s.nome) + " <span class='muted'>· " + esc(s.marca) + "</span></span>").join("");
+    STAMPA_SELEZIONE = lista[0].nome;   // la prima è già scelta: anteprima subito
+    aggiornaChipsStampa();
+    applicaFontDellaStampa(lista[0]);   // RIFIN 86: i suoi predefiniti
+    aggiornaAnteprimaStampa();
+  } catch (e) {
+    chips.innerHTML = "";
+    mostraErroreStampa("Il server non risponde" + motivoErrore(e) +
+      ": riavvialo dopo l'aggiornamento (la stampa è una parte nuova).");
+  }
+}
+
+function aggiornaChipsStampa() {
+  $("stampa-chips").querySelectorAll(".chip-stampante").forEach(c =>
+    c.classList.toggle("attiva", c.dataset.nome === STAMPA_SELEZIONE));
+}
+
+async function aggiornaAnteprimaStampa() {
+  if (!STAMPA_SELEZIONE || !STAMPA_CORPO) return;
+  const img = $("stampa-anteprima");
+  $("stampa-errore").hidden = true;
+  try {
+    const r = await fetch("/api/stampa?stampante=" +
+      encodeURIComponent(STAMPA_SELEZIONE) + "&anteprima=1", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(corpoStampaCorrente()),
+      });
+    if (!r.ok) {
+      const d = await r.json().catch(() => null);
+      throw new Error((d && d.detail) || ("anteprima non riuscita (" + r.status + ")"));
+    }
+    const blob = await r.blob();
+    if (STAMPA_URL_IMG) URL.revokeObjectURL(STAMPA_URL_IMG);
+    STAMPA_URL_IMG = URL.createObjectURL(blob);
+    img.src = STAMPA_URL_IMG;
+  } catch (e) {
+    img.removeAttribute("src");
+    mostraErroreStampa(e.message);
+  }
+}
+
+function mostraErroreStampa(testo) {
+  const f = $("stampa-errore");
+  f.textContent = "⚠ " + testo;
+  f.hidden = false;
+}
+
+async function confermaStampaEtichetta() {
+  if (!STAMPA_SELEZIONE || !STAMPA_CORPO) return;
+  const btn = $("stampa-conferma");
+  btn.disabled = true;
+  try {
+    const r = await fetch("/api/stampa?stampante=" +
+      encodeURIComponent(STAMPA_SELEZIONE), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(corpoStampaCorrente()),
+      });
+    if (!r.ok) {
+      const d = await r.json().catch(() => null);
+      throw new Error((d && d.detail) || ("stampa non riuscita (" + r.status + ")"));
+    }
+    chiudiDialogoStampa();
+    flashProduzioni("Etichetta inviata a \"" + STAMPA_SELEZIONE + "\".");
+  } catch (e) {
+    mostraErroreStampa(e.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+$("stampa-chips").addEventListener("click", (e) => {
+  const chip = e.target.closest(".chip-stampante");
+  if (!chip || chip.dataset.nome === STAMPA_SELEZIONE) return;
+  STAMPA_SELEZIONE = chip.dataset.nome;
+  aggiornaChipsStampa();
+  applicaFontDellaStampa(STAMPA_LISTA.find(s => s.nome === STAMPA_SELEZIONE));
+  aggiornaAnteprimaStampa();
+});
+// RIFIN 85: la lunghezza scritta rilancia l'anteprima (con un attimo di
+// pausa: non si spamma il server a ogni cifra che premi)
+$("stampa-lunghezza").addEventListener("input", () => {
+  clearTimeout($("stampa-lunghezza")._timer);
+  $("stampa-lunghezza")._timer =
+    setTimeout(aggiornaAnteprimaStampa, 450);
+});
+// RIFIN 86: stessa cosa per i tre font, uno per parte
+["stampa-font-titolo", "stampa-font-ingredienti",
+ "stampa-font-footer"].forEach(id => {
+  $(id).addEventListener("input", () => {
+    clearTimeout($(id)._timer);
+    $(id)._timer = setTimeout(aggiornaAnteprimaStampa, 450);
+  });
+});
+$("stampa-font-salva").addEventListener("click", salvaFontPredefiniti);
+$("stampa-annulla").addEventListener("click", chiudiDialogoStampa);
+$("stampa-conferma").addEventListener("click", confermaStampaEtichetta);
+$("overlay-stampa").addEventListener("click", (e) => {
+  if (e.target === e.currentTarget) chiudiDialogoStampa();
+});
+
 function flashProduzioni(testo) {
   const f = $("flash-produzioni");
   f.textContent = "✔ " + testo;
@@ -3451,12 +3723,12 @@ function vaiADettaglioProduzione(id) {
 function rigaArrivi(arrivi) {
   return "<h2 style='margin-top:14px'>Arrivi recenti</h2>" +
     (arrivi.length
-      ? "<table><tr><th>Lotto</th><th>Prodotto</th><th>Arrivo</th><th>Scadenza</th><th>Q.tà</th><th class='num'>Totale + IVA</th></tr>" +
+      ? "<table><tr><th>Lotto</th><th>Prodotto</th><th>Arrivo</th><th>Scadenza</th><th>Q.tà</th><th class='num'>Totale</th></tr>" +
         arrivi.map(a =>
           '<tr class="vai-arrivo" data-arrivo="' + a.id + '"><td class="mono">' + esc(a.codice_lotto) + "</td>" +
           "<td>" + esc(a.prodotto) + "</td><td>" + esc(a.data_arrivo) + "</td>" +
           '<td class="td-scad">' + badgeScadenza(a) + "</td><td>" + fmt(a.quantita) + " " + esc(a.um || "") + "</td>" +
-          '<td class="num"><b>' + eur(a.totale_iva) + "</b></td></tr>"
+          '<td class="num"><b>' + eur(a.totale) + "</b></td></tr>"
         ).join("") + "</table>"
       : '<p class="muted">Nessun arrivo registrato.</p>');
 }
@@ -3825,6 +4097,7 @@ document.addEventListener("keydown", (e) => {
   if (!$("overlay-ricetta").hidden) return chiudiFormRicetta();
   if (!$("overlay-produzione").hidden) return chiudiFormProduzione();
   if (!$("overlay-arrivo").hidden) return chiudiFormArrivo();
+  if (!$("overlay-stampa").hidden) return chiudiDialogoStampa();
   for (const o of ["overlay-anag-pro", "overlay-anag-for", "overlay-anag-ing",
                    "overlay-anag-dens"])
     if (!$(o).hidden) return chiudiOverlay(o);

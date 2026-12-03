@@ -44,6 +44,8 @@ def _valida_arrivo(conn, dati, escludi_id=None):
 
     Ritorna il dict NORMALIZZATO: prodotto_id, fornitore_id, codice,
     data_arrivo, data_scadenza, quantita, marca, prezzo_unitario, iva, nota.
+    RIFIN 82: dati può portare "totale" (quello della fattura, esente IVA)
+    AL POSTO del prezzo unitario: il prezzo unitario si ricava dividendo.
     Solleva ErroreArrivo con messaggio pronto per l'utente se respinto.
     """
     prodotto_id = dati.get("prodotto_id")
@@ -83,6 +85,18 @@ def _valida_arrivo(conn, dati, escludi_id=None):
     if quantita <= 0:
         raise ErroreArrivo("La quantità deve essere maggiore di zero")
 
+    # RIFIN 82: in fattura si legge il TOTALE esente IVA: se arriva quello,
+    # il prezzo unitario lo ricaviamo NOI dividendo per la quantità.
+    # Il totale inserito non si tocca MAI: è lui la fonte di verità.
+    prezzo_unitario = dati.get("prezzo_unitario")
+    totale = dati.get("totale")
+    if prezzo_unitario is not None and totale is not None:
+        raise ErroreArrivo("Riempi solo uno dei due: prezzo unitario oppure totale")
+    if totale is not None:
+        if totale <= 0:
+            raise ErroreArrivo("Il totale deve essere maggiore di zero")
+        prezzo_unitario = totale / quantita
+
     duplicato = conn.execute(
         "SELECT COUNT(*) AS n FROM lotti_ingresso "
         "WHERE prodotto_id = ? AND codice_lotto = ? AND fornitore_id = ? "
@@ -106,7 +120,7 @@ def _valida_arrivo(conn, dati, escludi_id=None):
         "data_scadenza": data_scadenza,
         "quantita": quantita,
         "marca": marca,
-        "prezzo_unitario": dati.get("prezzo_unitario"),
+        "prezzo_unitario": prezzo_unitario,
         "iva": dati.get("iva"),
         "nota": (dati.get("nota") or "").strip() or None,
     }
@@ -117,7 +131,9 @@ def registra_arrivo(conn, dati):
 
     dati: dict con prodotto_id, fornitore_id, codice_lotto, data_arrivo,
           data_scadenza (ISO), quantita; facoltativi marca, prezzo_unitario,
-          iva, nota (descrittiva di QUESTA consegna, RIFIN 55).
+          totale (RIFIN 82: quello della fattura, il prezzo si ricava
+          dividendo per la quantità), iva, nota (descrittiva di QUESTA
+          consegna, RIFIN 55).
     Ritorna il dict della riga inserita (con nome prodotto, um e fornitore).
     Solleva ErroreArrivo con messaggio pronto per l'utente se l'input è respinto.
     """

@@ -57,6 +57,7 @@ def inizializza(db_path=None):
     garantisci_colonna(conn, "ricette_righe", "um_scritta", "TEXT")
     garantisci_colonna(conn, "ricette_righe", "facoltativa",
                        "INTEGER NOT NULL DEFAULT 0")   # RIFIN 56: righe semilavorato facoltative
+    _migra_prezzi_storici_rifin83(conn)
     popola_unita_misura(conn)
     conn.commit()
     return conn
@@ -90,6 +91,38 @@ def _migra_consumi(conn):
         DROP TABLE consumi;
         ALTER TABLE consumi_rif65 RENAME TO consumi;
     """)
+
+
+def _migra_prezzi_storici_rifin83(conn):
+    """RIFIN 83: rettifica UNA TANTUM i prezzi degli arrivi storici.
+
+    Fino alla RIFIN 82 il form degli arrivi aveva un solo campo
+    ("Prezzo unitario") dove in pratica si scriveva il TOTALE esente IVA
+    della fattura: l'app lo trattava come prezzo al kg e lo MOLTIPLICAVA
+    per la quantità. Dalla RIFIN 82 il totale è un campo a parte e il
+    prezzo unitario si ricava DIVIDENDO: qui i prezzi GIÀ salvati (tutti
+    totali, confermato da Nicolas) si convertono allo stesso modo:
+    prezzo_unitario = prezzo_unitario / quantità.
+
+    Il flag nella tabella impostazioni garantisce che la divisione non
+    si ripeta mai più (i dati scritti dopo l'aggiornamento hanno già il
+    prezzo al kg vero e non si toccano).
+    """
+    gia_fatto = conn.execute(
+        "SELECT valore FROM impostazioni "
+        "WHERE chiave = 'rifin83_prezzi_storici'"
+    ).fetchone()
+    if gia_fatto:
+        return
+    conn.execute(
+        "UPDATE lotti_ingresso "
+        "SET prezzo_unitario = prezzo_unitario / quantita "
+        "WHERE prezzo_unitario IS NOT NULL AND quantita > 0"
+    )
+    conn.execute(
+        "INSERT INTO impostazioni (chiave, valore) "
+        "VALUES ('rifin83_prezzi_storici', 'fatto')"
+    )
 
 
 def popola_unita_misura(conn):

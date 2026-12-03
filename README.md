@@ -151,7 +151,13 @@ La sezione con cui si registra tutto ciò che entra:
   (vedi "Esportazione Excel")
 - **Tabella** come la demo: prodotto, marca in badge (del lotto, con default
   dall'anagrafica), lotto, fornitore, arrivo, scadenza colorata, quantità,
-  prezzo unitario, totale e totale+IVA (CALCOLATI dal server)
+  prezzo unitario e totale (CALCOLATI dal server; l'IVA è solo informativa)
+- **RIFIN 82/83, prezzo della fattura**: nel form si scrive il TOTALE
+  esente IVA e il prezzo unitario si calcola da solo (dividendo per la
+  quantità; anche viceversa: i due campi sono collegati). L'IVA non entra
+  in nessun calcolo. Gli arrivi registrati PRIMA della RIFIN 82 hanno il
+  totale nel campo prezzo: al primo riavvio la migrazione li converte
+  da sola (una volta sola, flag in impostazioni).
 - **Dettaglio lotto**: clic su una riga → dati del lotto, costi e
   tracciabilità avanti ("usato in": quali produzioni l'hanno consumato),
   più bottone "🗑 Elimina" con conferma; il contenuto scrolla DENTRO la
@@ -400,6 +406,10 @@ colmare il buco "prodotto senza ricetta": senza ricetta non si produce, e
 la ricetta ora si crea e si corregge dall'interfaccia.
 - **⬇ Excel** (RIFIN 61): esporta la lista con la ricerca attiva
   (vedi "Esportazione Excel")
+- **Lista che non allunga la pagina** (RIFIN 87): la tabella delle
+  ricette scrolla DENTRO la sua card (intestazione fissa): il dettaglio
+  della ricetta cliccata apre accanto alla finestra, non in fondo alla
+  pagina, e anche il dettaglio scorre dentro la sua card
 
 - **Lista**: ricerca per prodotto + contatore (prodotto + famiglia in
   badge, resa, numero ingredienti, presenza del procedimento), riga
@@ -661,6 +671,45 @@ una tabella `impostazioni` chiave/valore che crescerà con le esigenze
 - Se i dati non sono compilati, l'etichetta esce senza le righe del
   produttore: niente di obbligatorio
 - Endpoint: GET/PUT `/api/impostazioni`
+
+### Stampa etichette (RIFIN 84)
+
+Dal dettaglio produzione il bottone **🖨️ Stampa etichetta** apre un
+dialogo con l'**anteprima PNG dal vivo** e la stampa diretta su due
+marche di stampanti a nastro: **Brother QL-700** (nastro DK-22205,
+62 mm continuo, via `brother_ql`) e **Dymo LabelWriter 450** (coda di
+stampa di Windows con i driver DYMO; su Linux PDF via `lp -d <coda>`).
+
+- **Configura le stampanti**: copia `config/stampanti.example.toml` come
+  `config/stampanti.toml` e sistema i nomi reali (canale Brother, coda
+  Dymo, larghezza nastro in mm). Senza il file l'app parte uguale, il
+  dialogo dice che non c'è nessuna stampante
+- **Anteprima senza stampante fisica**: il PNG nasce dal server con la
+  larghezza del nastro della stampante scelta (chip): basta Pillow,
+  nessuna stampante collegata per vederla
+- **Lunghezza del nastro (RIFIN 85)**: il DK-22205 è continuo, l'etichetta
+  si può fare lunga quanto vuoi. Il campo "Lunghezza nastro (mm)" del
+  dialogo: vuoto = automatica (quanto serve il testo), un numero = fissa
+  a quei millimetri. Se il testo non ci sta, il server risponde 400
+  dicendo quanti mm servono: MAI etichette col testo tagliato
+- **Grandezza dei font (RIFIN 86)**: titolo, ingredienti e footer hanno
+  i LORO millimetri, ognuno per conto suo nel dialogo. I valori partono
+  dai predefiniti della stampante scelta; il bottone "💾 Salva come
+  predefiniti" li scrive in `config/stampanti.toml` (solo le tre chiavi,
+  commenti e altre sezioni restano com'erano) e restano anche dopo il
+  riavvio. Chi non li dichiara nel config stampa coi default collaudati
+  (3.1 / 2.0 / 1.9 mm)
+- **L'etichetta è quella del verbale**: ingredienti già fusi in ordine di
+  quantità (senza quantità, Reg. UE 1169/2011), allergeni ereditati in
+  MAIUSCOLO, footer con LOTTO, date PROD./SCAD. e conservazione
+- **Modulo isolato** (`app/stampa/`): template (Pillow), un adapter per
+  marca, config e API separate; una terza marca in futuro tocca solo
+  `adapters.py` e il config
+- Dipendenze: `python -m pip install brother_ql Pillow` (su Windows
+  anche `python -m pip install pywin32` per la Dymo)
+- Endpoint: GET `/api/stampa/stampanti`; POST `/api/stampa?stampante=`
+  `<nome>&anteprima=1` per il PNG, senza `anteprima` per la stampa reale
+  (503 col messaggio leggibile se la stampante non risponde)
 
 ## Pubblicazione su GitHub (GitHub Desktop)
 

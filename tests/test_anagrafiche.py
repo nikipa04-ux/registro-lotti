@@ -275,8 +275,7 @@ def test_dettaglio_ingrediente_con_arrivi_e_totali_calcolati(conn):
     assert p["n_arrivi"] == 1
     a = p["arrivi"][0]
     assert a["codice_lotto"] == "LAT-A"
-    assert a["totale"] == 20.0          # 10 x €2, CALCOLATO
-    assert a["totale_iva"] == 22.0      # +10%
+    assert a["totale"] == 20.0          # 10 x €2, CALCOLATO (RIFIN 82: IVA solo informativa)
 
 
 def test_dettaglio_prodotto_con_produzioni_recenti(conn):

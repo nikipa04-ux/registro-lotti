@@ -1,0 +1,41 @@
+# Config delle stampanti (RIFIN 84): COPIA questo file come stampanti.toml
+# e adatta canali e code ai nomi VERI del tuo PC. L'app legge SOLO
+# config/stampanti.toml; questo esempio non viene mai caricato.
+#
+# [stampanti.<nome-che-vuoi>]: una sezione per stampante.
+#   marca        = "brother" | "dymo"        (le marche supportate oggi)
+#   larghezza_mm = larghezza del nastro in millimetri
+#   px_per_mm    = densità di rendering (Brother 11.25, Dymo 300 dpi 11.81)
+#
+# Brother (driver ufficiale installato): brother_ql parla col canale
+#   modello = modello brother_ql   (QL-700)
+#   canale  = backend://identificativo, su Windows "printer://Brother QL-700"
+#             (il nome che vedi in "Stampanti e scanner" dopo il driver)
+#
+# Dymo (driver DYMO): si stampa sulla CODA di stampa di Windows/Linux
+#   coda = nome esatto della coda, es. "DYMO LabelWriter 450"
+#
+# Grandezza dei font (RIFIN 86), in mm e SEPARATA per parte: si cambia da
+# qui o dal dialogo di stampa (bottone "Salva come predefiniti"). Default:
+#   font_titolo_mm       = 3.1   (nome del prodotto)
+#   font_ingredienti_mm  = 2.0   (l'elenco: da qui scala anche "INGREDIENTI:")
+#   font_footer_mm       = 1.9   (lotto e date; da qui scala la conservazione)
+
+[stampanti.brother-ufficio]
+marca = "brother"
+modello = "QL-700"
+canale = "printer://Brother QL-700"   # nastro DK-22205, 62 mm continuo
+larghezza_mm = 62.0
+px_per_mm = 11.25
+font_titolo_mm = 3.1
+font_ingredienti_mm = 2.0
+font_footer_mm = 1.9
+
+[stampanti.dymo-banco]
+marca = "dymo"
+coda = "DYMO LabelWriter 450"   # nome ESATTO della coda di stampa
+larghezza_mm = 57.0
+px_per_mm = 11.81               # 300 dpi
+font_titolo_mm = 3.1
+font_ingredienti_mm = 2.0
+font_footer_mm = 1.9

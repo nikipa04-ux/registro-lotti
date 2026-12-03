@@ -23,7 +23,8 @@ def lista_arrivi(testo: str = "", fornitore_id: int = 0,
     - testo: cerca in prodotto, lotto, fornitore o marca (una sola casella)
     - fornitore_id / prodotto_id: 0 = tutti
     - finestra: 'all' | '3' | '7' | 'scad'
-    Totale e totale+IVA sono CALCOLATI qui (nel DB solo prezzo e IVA);
+    Il totale è CALCOLATO qui (nel DB solo prezzo e IVA); RIFIN 82: l'IVA è
+    solo informativa, non entra in nessun calcolo.
     'giorni' e 'esaurito' pure: l'UI non decide niente, colora solo in base
     ai valori che il server riporta.
     """
@@ -50,7 +51,7 @@ def lista_arrivi(testo: str = "", fornitore_id: int = 0,
     for r in righe:
         r["giorni"] = (date.fromisoformat(r["data_scadenza"]) - oggi).days
         r["esaurito"] = (r["quantita_residua"] or 0) <= 0
-        r["totale"], r["totale_iva"] = _totali(r)
+        r["totale"] = _totale(r)
 
     # Finestra di scadenza, come la demo: "3"/"7" includono gli scaduti
     if finestra == "scad":
@@ -61,12 +62,13 @@ def lista_arrivi(testo: str = "", fornitore_id: int = 0,
     return {"righe": righe, "n_filtrati": len(righe), "n_totale": n_totale}
 
 
-def _totali(r):
-    """Totale e totale+IVA: CALCOLATI (nel DB solo prezzo e IVA)."""
+def _totale(r):
+    """Totale CALCOLATO (nel DB solo prezzo e IVA). RIFIN 82: l'IVA è solo
+    informativa, non entra in nessun calcolo: il totale esente IVA è quello
+    definitivo che Nicolas ha inserito in fattura."""
     if r["prezzo_unitario"] is None:
-        return None, None
-    totale = r["quantita"] * r["prezzo_unitario"]
-    return totale, totale * (1 + (r["iva"] or 0) / 100)
+        return None
+    return r["quantita"] * r["prezzo_unitario"]
 
 
 @router.get("/{arrivo_id}")
@@ -85,7 +87,7 @@ def dettaglio_arrivo(arrivo_id: int):
             return {"errore": "Lotto non trovato"}
         riga = dict(lotto)
         riga["giorni"] = (date.fromisoformat(riga["data_scadenza"]) - date.today()).days
-        riga["totale"], riga["totale_iva"] = _totali(riga)
+        riga["totale"] = _totale(riga)
         usato_in = conn.execute(
             "SELECT li2.codice_lotto, li2.data_produzione, c.quantita_usata "
             "FROM consumi c JOIN lotti_interni li2 ON li2.id = c.lotto_interno_id "
@@ -103,6 +105,10 @@ class NuovoArrivo(BaseModel):
     data_scadenza: str
     quantita: float
     marca: str | None = None
+    # RIFIN 82: alternativa al prezzo unitario: il TOTALE esente IVA della
+    # consegna (come sta in fattura). Il prezzo unitario si ricava dividendo
+    # per la quantità: il totale inserito non viene mai modificato.
+    totale: float | None = None
     prezzo_unitario: float | None = None
     iva: float | None = None
     nota: str | None = None   # RIFIN 55: descrittiva di questa consegna

@@ -225,3 +225,90 @@ def test_analisi_costi_wired_nellui():
     api = (Path(__file__).resolve().parent.parent / "app" / "api" /
            "produzioni.py").read_text(encoding="utf-8")
     assert "analisi_costi" in api, "l'API del dettaglio non espone analisi_costi"
+
+
+def test_totale_arrivo_wired_nellui():
+    """RIFIN 82: nel form arrivo Totale e Prezzo unitario sono CAMPI
+    COLLEGATI (se ne riempi uno, l'altro si calcola). Il TOTALE esente IVA
+    e' la fonte di verita' (il prezzo si ricava dividendo, non si tocca il
+    totale) e l'IVA non entra piu' in NESSUN calcolo."""
+    assert "na-totale" in JS, "manca il campo Totale nel form arrivo"
+    assert "naPrezziCollegati" in JS, "manca il collegamento totale/prezzo unitario"
+    assert "NA_ULTIMO_PREZZO" in JS, "il salvataggio non distingue il campo riempito a mano"
+    assert "totale_iva" not in JS, "l'IVA non deve piu' comparire nei calcoli (RIFIN 82)"
+    assert "na-totale" in HTML, "manca l'input Totale nella pagina arrivi"
+    assert "totale: float | None = None" in \
+        (Path(__file__).resolve().parent.parent / "app" / "api" /
+         "arrivi.py").read_text(encoding="utf-8"), "l'API non accetta il totale"
+    assert "Totale+IVA" not in \
+        (Path(__file__).resolve().parent.parent / "app" / "api" /
+         "esporta.py").read_text(encoding="utf-8"), "l'export Excel non deve usare l'IVA nei calcoli"
+
+
+def test_stampa_etichetta_wired_nellui():
+    """RIFIN 84: dal dettaglio produzione il pulsante Stampa etichetta
+    apre il dialogo con i chip delle stampanti (GET /api/stampa/stampanti),
+    l'anteprima PNG live (POST ?anteprima=1) e il bottone di stampa reale.
+    Qui si controlla che il wiring non si stacchi, UI, API e router insieme."""
+    assert 'id="prod-stampa"' in JS, "manca il pulsante Stampa nel dettaglio produzione"
+    assert "overlay-stampa" in JS, "manca il dialogo di stampa nel JS"
+    assert "/api/stampa/stampanti" in JS, "i chip non arrivano dall'API della stampa"
+    assert "anteprima=1" in JS, "l'anteprima non passa dal POST con anteprima=1"
+    assert "apriDialogoStampa(dati, l)" in JS, "il pulsante non apre il dialogo"
+    assert "stampa-anteprima" in HTML, "manca il tag immagine dell'anteprima"
+    assert 'id="overlay-stampa"' in HTML, "manca l'overlay della stampa"
+    assert 'id="stampa-conferma"' in HTML, "manca il bottone Stampa"
+    main = (Path(__file__).resolve().parent.parent / "app" / "main.py").read_text(encoding="utf-8")
+    assert "include_router(stampa.router)" in main, "il router della stampa non e' incluso"
+
+
+def test_lunghezza_etichetta_wired_nellui():
+    """RIFIN 85: la lunghezza del nastro si chiede dal dialogo di stampa
+    (campo in mm, vuoto = automatica) e viaggia nel corpo come altezza_mm,
+    con l'anteprima che si aggiorna mentre la cambi. Qui si controlla che
+    il wiring non si stacchi, UI e API insieme."""
+    assert 'id="stampa-lunghezza"' in HTML, "manca il campo lunghezza nel dialogo"
+    assert "stampa-lunghezza" in JS, "il JS non legge il campo lunghezza"
+    assert "altezza_mm" in JS, "la lunghezza non viaggia nel corpo della stampa"
+    assert "function leggiLunghezzaStampa" in JS, "manca la lettura del campo lunghezza"
+    assert "function corpoStampaCorrente" in JS, "il corpo della stampa non include la lunghezza"
+    # la lunghezza che cambia deve RILANCIARE l'anteprima (con la pausa)
+    assert 'setTimeout(aggiornaAnteprimaStampa' in JS, \
+        "scrivere la lunghezza non rilancia l'anteprima"
+    api = (Path(__file__).resolve().parent.parent / "app" / "stampa" / "api.py").read_text(encoding="utf-8")
+    assert "altezza_mm: float | None = None" in api, "l'API non accetta la lunghezza"
+
+
+def test_font_etichetta_wired_nellui():
+    """RIFIN 86: la grandezza dei font si regola dal dialogo (titolo,
+    ingredienti e footer separati), l'anteprima segue le prove e il
+    bottone salva i PREDEFINITI della stampante nel config. Qui si
+    controlla che il wiring non si stacchi, UI e API insieme."""
+    for id_campo in ("stampa-font-titolo", "stampa-font-ingredienti",
+                    "stampa-font-footer"):
+        assert f'id="{id_campo}"' in HTML, f"manca il campo {id_campo} nel dialogo"
+        assert id_campo in JS, f"il JS non tocca il campo {id_campo}"
+    assert "function leggiFontStampa" in JS, "manca la lettura dei tre font"
+    assert "function applicaFontDellaStampa" in JS, \
+        "i campi non partono dai predefiniti della stampante scelta"
+    assert "function salvaFontPredefiniti" in JS, "manca il salvataggio dei predefiniti"
+    assert 'id="stampa-font-salva"' in HTML, "manca il bottone salva predefiniti"
+    assert "/font" in JS, "il salvataggio non chiama il PUT del config"
+    assert "font_titolo_mm" in JS, "i font non viaggiano nel corpo della stampa"
+    api = (Path(__file__).resolve().parent.parent / "app" / "stampa" / "api.py").read_text(encoding="utf-8")
+    assert '"/stampanti/{nome}/font"' in api, "manca l'endpoint PUT dei font"
+
+
+def test_lista_ricette_scrolla_dentro_la_sua_card():
+    """RIFIN 87: la lista delle ricette NON allunga la pagina: scrolla
+    dentro la sua card con l'intestazione fissa, così il dettaglio della
+    ricetta cliccata apre accanto e non in fondo alla pagina. Il dettaglio
+    scorre dentro la card come tutte le altre schede. Qui si controlla
+    che le regole non si stacchino dal CSS."""
+    css = (UI / "style.css").read_text(encoding="utf-8")
+    assert "#tabella-ricette" in css and "max-height: 55vh" in css, \
+        "la lista delle ricette non scrolla dentro la sua card"
+    assert "#tabella-ricette th" in css and "sticky" in css, \
+        "l'intestazione della lista non resta fissa mentre scorri"
+    assert "#dettaglio-ricetta-testo" in css and "70vh" in css, \
+        "il dettaglio ricetta non scrolla dentro la sua card"

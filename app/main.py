@@ -21,6 +21,7 @@ from .api import (
     produzioni,
     ricette,
 )
+from .stampa import api as stampa   # RIFIN 84: stampa etichette
 from .logic.anagrafiche import garantisci_allergeni_di_legge
 
 app = FastAPI(
@@ -37,6 +38,7 @@ app.include_router(impostazioni.router)
 app.include_router(magazzino.router)
 app.include_router(dashboard.router)
 app.include_router(esporta.router)   # RIFIN 61: tabelle in Excel
+app.include_router(stampa.router)    # RIFIN 84: etichette su Brother/Dymo
 
 
 @app.on_event("startup")

@@ -1,5 +1,11 @@
 fastapi>=0.115
 uvicorn>=0.32
 
+# Stampa etichette (RIFIN 84): rendering PNG e Brother QL
+Pillow>=10
+brother_ql>=0.4
+# Solo Windows, per la Dymo LabelWriter via coda di stampa:
+#   python -m pip install pywin32
+
 # Sviluppo (test)
 pytest>=8.0

@@ -321,6 +321,15 @@ ol.etichetta li { margin-bottom: 3px; }
 .scroll-list table { margin: 0; }
 .scroll-list tr[data-id], .scroll-list tr[data-forn] { cursor: pointer; }
 
+/* RIFIN 87: la lista delle ricette NON allunga la pagina: scrolla DENTRO
+   la sua card (intestazione fissa in alto). Così il dettaglio della
+   ricetta cliccata apre ACCANTO alla finestra, non in fondo alla pagina,
+   e non serve scorrere fino in fondo per leggerlo. */
+#tabella-ricette { max-height: 55vh; overflow-y: auto; }
+#tabella-ricette table { margin: 0; }
+#tabella-ricette th { position: sticky; top: 0; z-index: 1;
+  background: var(--card); box-shadow: 0 1px 0 var(--line); }
+
 /* Le schede di dettaglio non si allungano all'infinito: il contenuto scrolla
    dentro la card, l'intestazione resta fissa e le azioni (Salva/Elimina)
    restano sempre visibili appiccicate in fondo. Vale per anagrafiche,
@@ -328,6 +337,7 @@ ol.etichetta li { margin-bottom: 3px; }
 #dettaglio-anagrafica-testo,
 #dettaglio-arrivo-testo,
 #dettaglio-produzione-testo,
+#dettaglio-ricetta-testo,
 #dettaglio-magazzino-testo { max-height: 70vh; overflow-y: auto; }
 #dettaglio-anagrafica-testo .f-azioni:last-child,
 #dettaglio-arrivo-testo .f-azioni:last-child,
@@ -419,3 +429,14 @@ td.td-scad { white-space: nowrap; min-width: 140px; }
 /* RIFIN 71: il campo di ricerca ingrediente dentro le righe
    (ricetta e aggiunte produzioni) occupa lo spazio del vecchio select */
 .riga-testa .combo { flex: 1; min-width: 200px; }
+
+/* RIFIN 84: dialogo di stampa etichetta (chip della stampante + anteprima) */
+.chip-stampante { cursor: pointer; user-select: none; background: #fff;
+  border: 1px solid var(--line); color: var(--ink); border-radius: 999px;
+  padding: 4px 12px; font-size: 12.5px; }
+.chip-stampante:hover { opacity: 0.8; }
+.chip-stampante.attiva { background: var(--green-bg); border-color: #bbf7d0; }
+.stampa-anteprima-box { margin-top: 10px; max-height: 46vh; overflow: auto;
+  border: 1px dashed var(--line); border-radius: 8px; padding: 8px;
+  background: #fff; text-align: center; }
+.stampa-anteprima-box img { max-width: 100%; height: auto; }
