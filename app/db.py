@@ -7,6 +7,8 @@ nessun pool necessario), il file vive in data/ (fuori da git).
 import sqlite3
 from pathlib import Path
 
+from .logic import um
+
 BASE = Path(__file__).resolve().parent.parent
 DB_PATH = BASE / "data" / "registro-lotti.db"
 SCHEMA = Path(__file__).resolve().parent / "schema.sql"
@@ -58,6 +60,7 @@ def inizializza(db_path=None):
     garantisci_colonna(conn, "ricette_righe", "facoltativa",
                        "INTEGER NOT NULL DEFAULT 0")   # RIFIN 56: righe semilavorato facoltative
     _migra_prezzi_storici_rifin83(conn)
+    _migra_ricette_doppio_giro_rifin96d(conn)
     popola_unita_misura(conn)
     conn.commit()
     return conn
@@ -122,6 +125,51 @@ def _migra_prezzi_storici_rifin83(conn):
     conn.execute(
         "INSERT INTO impostazioni (chiave, valore) "
         "VALUES ('rifin83_prezzi_storici', 'fatto')"
+    )
+
+
+def _migra_ricette_doppio_giro_rifin96d(conn):
+    """RIFIN 96d: rettifica UNA TANTUM le righe di ricetta scritte in
+    un'u.m. diversa dalla canonica MA dello STESSO gruppo (g su kg,
+    ml su lt).
+
+    Fino alla RIFIN 96d il form spediva al server la quantità GIÀ
+    canonica insieme alla u.m. scritta, e il server la riconverteva
+    daccapo (500 g di farina su un ingrediente in kg si salvavano
+    0,0005 kg: mezzo grammo). Le righe col ponte della densità (kg su
+    lt e simmetrici) si salvavano GIUSTE per coincidenza aritmetica
+    (i due fattori si annullano) e NON si toccano: qui si riconduce
+    solo lo stesso gruppo, dove l'errore era esattamente il fattore.
+
+    Il flag nella tabella impostazioni (come la RIFIN 83) garantisce
+    che non si ripeta mai più: le righe scritte dopo l'aggiornamento
+    viaggiano già convertite una volta sola.
+    """
+    gia_fatto = conn.execute(
+        "SELECT valore FROM impostazioni "
+        "WHERE chiave = 'rifin96d_doppio_giro_ricette'"
+    ).fetchone()
+    if gia_fatto:
+        return
+    righe = conn.execute(
+        "SELECT rr.id, rr.um_scritta, p.unita_misura AS um "
+        "FROM ricette_righe rr "
+        "JOIN prodotti p ON p.id = rr.ingrediente_id "
+        "WHERE rr.um_scritta IS NOT NULL"
+    ).fetchall()
+    for r in righe:
+        # salvata = scritta * f * f (f = fattore scritta->canonica):
+        # la vera è scritta * f, cioè salvata * l'inverso di f
+        f_inv = um.fattore(r["um"], r["um_scritta"])
+        if f_inv is None or f_inv == 1.0:
+            continue   # ponte densità (già giuste) o u.m. non convertibile
+        conn.execute(
+            "UPDATE ricette_righe SET quantita = quantita * ? WHERE id = ?",
+            (f_inv, r["id"]),
+        )
+    conn.execute(
+        "INSERT INTO impostazioni (chiave, valore) "
+        "VALUES ('rifin96d_doppio_giro_ricette', 'fatto')"
     )
 
 

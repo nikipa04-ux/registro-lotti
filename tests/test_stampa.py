@@ -25,7 +25,7 @@ from app.stampa.adapters import (ADATTATORI, BrotherAdapter, DymoAdapter,
                                  ErroreStampante)
 from app.stampa.config import leggi_stampanti, salva_font_stampante
 from app.stampa.template import (EtichettaIngredienti, _altezza_px, _data_it,
-                                 _font_mm)
+                                 _font_mm, _senso)
 
 PIL_PRESENTE = importlib.util.find_spec("PIL") is not None
 FASTAPI_PRESENTE = importlib.util.find_spec("fastapi") is not None
@@ -56,7 +56,7 @@ class _ImmagineFinta:
 
 
 def _etichetta(altezza_mm=None, font_titolo_mm=None,
-               font_ingredienti_mm=None, font_footer_mm=None):
+               font_ingredienti_mm=None, font_footer_mm=None, senso=None):
     return EtichettaIn(
         nome_prodotto="Bignè alla crema",
         ingredienti=["Farina di frumento", "Uova", "Zucchero", "Latte"],
@@ -68,7 +68,8 @@ def _etichetta(altezza_mm=None, font_titolo_mm=None,
         altezza_mm=altezza_mm,   # RIFIN 85: lunghezza fissa o automatica
         font_titolo_mm=font_titolo_mm,             # RIFIN 86: font per parte
         font_ingredienti_mm=font_ingredienti_mm,
-        font_footer_mm=font_footer_mm)
+        font_footer_mm=font_footer_mm,
+        senso=senso)                                # RIFIN 88: verso della scritta
 
 
 def _usa_config(contenuto):
@@ -90,7 +91,7 @@ def test_config_example_ha_le_due_stampanti():
     brother = stampanti["brother-ufficio"]
     assert brother["marca"] == "brother"
     assert brother["modello"] == "QL-700"
-    assert brother["canale"] == "printer://Brother QL-700"
+    assert brother["canale"] == "auto"   # RIFIN 96: scoperta automatica
     assert brother["larghezza_mm"] == 62.0     # nastro DK-22205
     assert brother["px_per_mm"] == 11.25
     dymo = stampanti["dymo-banco"]
@@ -254,7 +255,7 @@ def test_template_font_assenti_o_assurdi_ripiega_nei_default():
         nome_prodotto="Bignè", ingredienti=["Farina"], allergeni=[],
         codice_lotto="BIG-20261203-01",
         font_titolo_mm=None, font_ingredienti_mm=0, font_footer_mm="sporca")
-    assert etichetta.font_titolo_mm == 3.1
+    assert etichetta.font_titolo_mm == 2.8
     assert etichetta.font_ingredienti_mm == 2.0   # zero = default, non invisibile
     assert etichetta.font_footer_mm == 1.9
 
@@ -262,7 +263,7 @@ def test_template_font_assenti_o_assurdi_ripiega_nei_default():
 def test_config_example_dichiara_i_font_di_ogni_stampante():
     stampanti = {s["nome"]: s for s in leggi_stampanti(CONFIG_ESEMPIO)}
     for s in stampanti.values():
-        assert s["font_titolo_mm"] == 3.1
+        assert s["font_titolo_mm"] == 2.8
         assert s["font_ingredienti_mm"] == 2.0
         assert s["font_footer_mm"] == 1.9
 
@@ -274,7 +275,7 @@ def test_config_senza_chiavi_font_riprende_i_default():
     percorso.write_text('[stampanti.brother-ufficio]\nmarca = "brother"\n',
                         encoding="utf-8")
     s = leggi_stampanti(percorso)[0]
-    assert s["font_titolo_mm"] == 3.1
+    assert s["font_titolo_mm"] == 2.8
     assert s["font_ingredienti_mm"] == 2.0
     assert s["font_footer_mm"] == 1.9
 
@@ -322,6 +323,176 @@ def test_salva_font_rifiuta_stampante_sconosciuta_o_file_mancante():
     inesistente = Path(tempfile.mkdtemp()) / "altro.toml"
     assert not salva_font_stampante("brother-ufficio", 3.0, 2.0, 1.9,
                                     percorso=inesistente)
+
+
+# ---- senso della scritta sul nastro (RIFIN 88) ----------------------------
+
+
+def test_senso_puro_normale_o_ruotata():
+    """_senso è il portiere del verso: 'normale' e 'ruotata' passano (con
+    le maiuscole libere), tutto il resto ricade nel senso collaudato."""
+    assert _senso("ruotata") == "ruotata"
+    assert _senso("RUOTATA") == "ruotata"
+    assert _senso("normale") == "normale"
+    assert _senso(None) == "normale"
+    assert _senso("") == "normale"
+    assert _senso("di traverso") == "normale"   # valori inventati: no
+    # RIFIN 92: il secondo verso della ruotata passa pure
+    assert _senso("ruotata-inversa") == "ruotata-inversa"
+    assert _senso("RUOTATA-INVERSA") == "ruotata-inversa"
+    assert _senso("ruotata_inversa") == "ruotata-inversa"
+    assert _senso("inversa") == "ruotata-inversa"
+    assert _senso("270") == "ruotata-inversa"
+
+
+def test_template_accetta_il_senso_della_scritta():
+    etichetta = EtichettaIngredienti(
+        nome_prodotto="Bignè", ingredienti=["Farina"], allergeni=[],
+        codice_lotto="BIG-20261203-01", senso="ruotata")
+    assert etichetta.senso == "ruotata"
+    # RIFIN 92: anche l'altro verso della ruotata
+    gira = EtichettaIngredienti(
+        nome_prodotto="Bignè", ingredienti=["Farina"], allergeni=[],
+        codice_lotto="BIG-20261203-01", senso="ruotata-inversa")
+    assert gira.senso == "ruotata-inversa"
+    # un senso sporco non rompe: si stampa dritto come sempre
+    sporca = EtichettaIngredienti(
+        nome_prodotto="Bignè", ingredienti=["Farina"], allergeni=[],
+        codice_lotto="BIG-20261203-01", senso="storto")
+    assert sporca.senso == "normale"
+
+
+def test_config_legge_il_senso_con_i_riepieghi():
+    percorso = Path(tempfile.mkdtemp()) / "stampanti.toml"
+    percorso.write_text(
+        '[stampanti.a]\nmarca = "brother"\nsenso = "ruotata"\n'
+        '[stampanti.b]\nmarca = "brother"\nsenso = "Normale"\n'
+        '[stampanti.c]\nmarca = "brother"\nsenso = "inventato"\n'
+        '[stampanti.d]\nmarca = "brother"\n'
+        '[stampanti.e]\nmarca = "brother"\nsenso = "ruotata-inversa"\n',
+        encoding="utf-8")
+    sensi = {s["nome"]: s["senso"] for s in leggi_stampanti(percorso)}
+    assert sensi["a"] == "ruotata"
+    assert sensi["b"] == "normale"
+    assert sensi["c"] == "normale"    # sporco = il senso collaudato
+    assert sensi["d"] == "normale"   # assente = il senso collaudato
+    assert sensi["e"] == "ruotata-inversa"   # RIFIN 92: l'altro verso
+
+
+def test_config_example_dichiara_il_senso_normale():
+    stampanti = {s["nome"]: s for s in leggi_stampanti(CONFIG_ESEMPIO)}
+    for s in stampanti.values():
+        assert s["senso"] == "normale"
+
+
+def test_salva_font_scrive_anche_il_senso_quando_chiesto():
+    percorso = Path(tempfile.mkdtemp()) / "stampanti.toml"
+    percorso.write_text('[stampanti.brother-ufficio]\nmarca = "brother"\n',
+                        encoding="utf-8")
+    # senza senso: la chiave NON compare (non toccata)
+    assert salva_font_stampante("brother-ufficio", 3.0, 2.0, 1.9,
+                                percorso=percorso)
+    assert "senso" not in percorso.read_text(encoding="utf-8")
+    # col senso: viene scritto e si rilegge (quoted, mica nudo)
+    assert salva_font_stampante("brother-ufficio", 3.0, 2.0, 1.9,
+                                percorso=percorso, senso="ruotata")
+    testo = percorso.read_text(encoding="utf-8")
+    assert 'senso = "ruotata"' in testo
+    assert leggi_stampanti(percorso)[0]["senso"] == "ruotata"
+    # RIFIN 92: anche l'altro verso si salva e si rilegge
+    assert salva_font_stampante("brother-ufficio", 3.0, 2.0, 1.9,
+                                percorso=percorso, senso="inversa")
+    testo = percorso.read_text(encoding="utf-8")
+    assert 'senso = "ruotata-inversa"' in testo
+    assert leggi_stampanti(percorso)[0]["senso"] == "ruotata-inversa"
+    # un senso sporco salvato ricade in normale, come in lettura
+    assert salva_font_stampante("brother-ufficio", 3.0, 2.0, 1.9,
+                                percorso=percorso, senso="storto")
+    assert leggi_stampanti(percorso)[0]["senso"] == "normale"
+
+
+def test_ruotata_automatica_il_testo_va_a_capo_da_solo():
+    """RIFIN 89: nel senso ruotato con lunghezza automatica la misura
+    delle righe la trova il template DA SOLO (parte dal nastro e allarga
+    finché la pila delle righe non sta nella larghezza): l'utente non
+    calcola niente. Qui si controlla che la ricerca non si stacchi."""
+    sorgente = (STAMPA_DIR / "template.py").read_text(encoding="utf-8")
+    assert "RIFIN 89" in sorgente, \
+        "manca il ritrovamento automatico della lunghezza delle righe"
+    assert "while budget_px <= nastro_px" in sorgente, \
+        "manca il ciclo che allarga le righe finché il testo non sta"
+    assert "vada a capo da solo" in sorgente or "va a capo da solo" in sorgente, \
+        "manca la regola: il testo va a capo da solo"
+
+
+def test_lunghezza_automatica_ruotata_segue_il_testo():
+    """RIFIN 93: la lunghezza AUTOMATICA del senso ruotato segue la riga
+    di TESTO più lunga, non il budget di a-capo. Il budget cresce a
+    scatti del 30% e i separatori riempiono tutta la larghezza: per
+    misurare solo il testo serve disegnarlo SENZA separatori. Qui si
+    collauda il cablaggio (il render vero gira con Pillow sul PC)."""
+    import inspect
+    firma = inspect.signature(EtichettaIngredienti._disegna_contenuto)
+    assert "separatori" in firma.parameters, \
+        "manca il interruttore dei separatori nella misura del testo"
+    assert firma.parameters["separatori"].default is True
+    sorgente = inspect.getsource(EtichettaIngredienti)
+    assert "_misura_testo" in sorgente, \
+        "manca la misura del testo senza separatori (RIFIN 93)"
+    assert sorgente.count("if separatori:") == 2, \
+        "i due separatori devono obbedire all'interruttore"
+
+
+def test_render_ruotata_gira_la_scritta_o_errore_chiaro():
+    """Con Pillow: nel senso ruotato l'immagine esce LARGA come il nastro
+    (la pila delle righe sta nei 62 mm) e LUNGA quanto chiesto (o la riga
+    più lunga in automatico). Se le righe non stanno nella larghezza del
+    nastro, errore che spiega il rimedio: mai etichette tagliate."""
+    etichetta = EtichettaIngredienti(
+        nome_prodotto="Bignè alla crema",
+        ingredienti=["Farina di frumento", "Uova"],
+        allergeni=["frumento"],
+        codice_lotto="BIG-20261203-01",
+        altezza_mm=120.0, senso="ruotata")
+    if PIL_PRESENTE:
+        nastro_px = int(round(62.0 * 11.25))
+        img = etichetta.render()
+        assert img.size[0] == nastro_px        # largo COME IL NASTRO
+        assert img.size[1] == 1350             # lungo quanto chiesto
+        # automatico: la striscia è lunga la riga più lunga, non il budget
+        auto = EtichettaIngredienti(
+            nome_prodotto="Bignè", ingredienti=["Farina"],
+            allergeni=[], codice_lotto="BIG-1", senso="ruotata").render()
+        assert auto.size[0] == nastro_px
+        assert auto.size[1] < 2 * nastro_px    # tagliata all'inchiostro
+        # RIFIN 93: lunga come la riga di TESTO più lunga (i separatori
+        # non contano: riempiono tutto il budget), niente nastro bianco
+        assert auto.size[1] < nastro_px
+        # RIFIN 89: colpo pieno e font grandi: il testo va a capo DA SOLO,
+        # le righe si allargano finché la pila non sta nella larghezza:
+        # prima quest'etichetta dava ERRORE, ora esce e basta
+        piena = EtichettaIngredienti(
+            nome_prodotto="Bignè",
+            ingredienti=["Farina di frumento tipo 00"] * 12,
+            allergeni=[], codice_lotto="BIG-1",
+            font_titolo_mm=6.0, font_ingredienti_mm=6.0,
+            font_footer_mm=6.0, senso="ruotata")
+        img_piena = piena.render()
+        assert img_piena.size[0] == nastro_px     # larga come il nastro
+        assert img_piena.size[1] > nastro_px     # righe allargate a dovere
+        # impossibile DAVVERO: troppi ingredienti e font enormi, nemmeno
+        # con righe lunghissime la pila sta nei 62 mm: errore chiaro
+        gonfia = EtichettaIngredienti(
+            nome_prodotto="Bignè",
+            ingredienti=["Farina di frumento tipo 00"] * 60,
+            allergeni=[], codice_lotto="BIG-1",
+            font_titolo_mm=8.0, font_ingredienti_mm=8.0,
+            font_footer_mm=8.0, senso="ruotata")
+        with pytest.raises(ValueError, match="non sta"):
+            gonfia.render()
+    else:
+        with pytest.raises(RuntimeError, match="Pillow"):
+            etichetta.render()
 
 
 def test_allergeni_in_evidenza_anche_dentro_i_nomi():
@@ -379,11 +550,130 @@ def test_brother_da_sempre_errore_chiaro():
         raise AssertionError("senza stampante collegata doveva dare ErroreStampante")
 
 
+def test_brother_canale_inventato_rifiutato_subito():
+    """RIFIN 95: i backend di brother_ql sono solo pyusb / linux_kernel /
+    network. Il vecchio 'printer://Brother QL-700' non esiste: si rifiuta
+    PRIMA di toccare la stampante, con la lista dei validi. Serve la
+    libreria per arrivarci: dove manca, l'errore d'installazione lo copre
+    l'altro test."""
+    if not BROTHER_QL_PRESENTE:
+        return
+    with pytest.raises(ErroreStampante, match="ackend"):
+        BrotherAdapter(canale="printer://Brother QL-700").stampa(
+            _ImmagineFinta())
+
+
+def test_brother_canale_auto_di_default():
+    """RIFIN 96: il canale di default è "auto" (scoperta automatica,
+    uguale su Windows e Linux): senza toccare stampanti.toml si passa da
+    un sistema all'altro."""
+    assert BrotherAdapter().canale == "auto"
+    assert BrotherAdapter(canale="").canale == "auto"
+
+
+def test_brother_scoperta_auto_cablaggio_rifin96():
+    """RIFIN 96: il canale "auto" SCOPRE la stampante collegata con
+    brother_ql.helpers.discover, provando i backend nell'ordine giusto
+    per il sistema (Windows: solo pyusb; Linux: prima usblp poi libusb).
+    Le librerie mancano qui: si controlla il cablaggio del sorgente, come
+    per le copie (RIFIN 94)."""
+    import inspect
+    import app.stampa.adapters as modulo
+    adapter = modulo.BrotherAdapter
+    sorgente_classe = inspect.getsource(adapter)
+    assert "def _scopri_canale" in sorgente_classe
+    sorgente = inspect.getsource(adapter._scopri_canale)
+    assert "discover(" in sorgente
+    # ordine delle prove per piattaforma: win32 solo libusb, linux prima usblp
+    assert 'if sys.platform == "win32"' in sorgente
+    assert '["linux_kernel", "pyusb"]' in sorgente
+    # il backend del kernel vuole l'identificativo col prefisso file://
+    sorgente_stampa = inspect.getsource(adapter.stampa)
+    assert '"file://" + identificativo' in sorgente_stampa
+    # discover() ritorna dict con "identifier": lo si spella, non passarlo
+    # alla cieca
+    assert 'identificativo.get("identifier"' in sorgente
+
+
+def test_api_fallback_canale_auto_rifin96():
+    """RIFIN 96: anche senza stampanti.toml (config assente) l'API non
+    fabbrica più il canale "printer://..." ma lascia "auto" all'adapter:
+    il fallback nel sorgente lo dimostra."""
+    if not FASTAPI_PRESENTE:
+        return
+    import inspect
+    import app.stampa.api as api_mod
+    assert 'canale=cfg["canale"] or "auto"' in inspect.getsource(api_mod)
+
+
 def test_dymo_su_linux_coda_irraggiungibile_errore_chiaro():
     if sys.platform == "win32":
         return   # su Windows la Dymo passa da pywin32: qui stamperebbe VERO
     with pytest.raises(ErroreStampante):
         DymoAdapter(coda="DYMO LabelWriter 450").stampa(_ImmagineFinta())
+
+
+def test_copie_arrivano_agli_adapter_rifin94():
+    """RIFIN 94: il numero di copie attraversa il registro e arriva agli
+    adapter. La Dymo Linux la manda a CUPS come '-n N' (comando lp
+    catturato sostituendo subprocess.run A MANO: il runner di progetto
+    non ha monkeypatch); la Brother la passa a brother_ql come copies=N
+    e su Windows le copie sono le PAGINE del documento: cablaggio nel
+    sorgente, perché le librerie mancano qui."""
+    import inspect
+    import app.stampa.adapters as modulo
+    sorgente = inspect.getsource(modulo.BrotherAdapter.stampa)
+    # RIFIN 95: API 0.9.x di PyPI: il modello va al RASTER, non a convert.
+    # Le copie sono N etichette nello STESSO lavoro: la lama della QL-700
+    # taglia a ogni etichetta (add_cut_every(1) nel loop di convert)
+    assert "BrotherQLRaster(self.modello)" in sorgente, \
+        "il modello non va all'oggetto raster di brother_ql"
+    assert "convert(qlr" in sorgente, "chiamata a convert non in API 0.9.x"
+    assert "[img] * copie" in sorgente, \
+        "le copie non sono N etichette dello stesso lavoro"
+    sorgente_win = inspect.getsource(modulo.DymoAdapter._stampa_windows)
+    assert "range(self._copie)" in sorgente_win, \
+        "su Windows le copie non sono le pagine del documento"
+    if sys.platform == "win32":
+        return   # il comando lp è roba da Linux/CUPS
+    visti = []
+    originale = modulo.subprocess.run
+
+    class _Esito:
+        returncode = 0
+        stderr = b""
+
+    def finto_run(comando, **kw):
+        visti.append(list(comando))
+        return _Esito()
+
+    modulo.subprocess.run = finto_run
+    try:
+        report = DymoAdapter(coda="DYMO LabelWriter 450").stampa(
+            _ImmagineFinta(), copie=3)
+        report_zero = DymoAdapter(coda="DYMO LabelWriter 450").stampa(
+            _ImmagineFinta(), copie=0)
+    finally:
+        modulo.subprocess.run = originale
+    assert visti[0][visti[0].index("-n") + 1] == "3"
+    assert report["copie"] == 3
+    # un numero assurdo non rompe: si difende l'adapter, diventa 1
+    assert report_zero["copie"] == 1
+    assert visti[1][visti[1].index("-n") + 1] == "1"
+
+
+def test_stampa_rifiuta_le_copie_assurde():
+    """RIFIN 94: l'API è il portiere delle copie: 0, negative o oltre
+    50 non passano, col messaggio che nomina il campo giusto. E lo fa
+    PRIMA di toccare stampanti o disegni."""
+    if not FASTAPI_PRESENTE:
+        return
+    for brutte in (0, -3, 51, 999):
+        with pytest.raises(HTTPException) as errore:
+            stampa_etichetta(stampante="brother-ufficio", anteprima=1,
+                             copie=brutte, dati=_etichetta())
+        assert errore.value.status_code == 400
+        assert "cop" in str(errore.value.detail).lower()
 
 
 # ---- cablaggio dell'API (da fermo, come test_api_static.py) --------------
@@ -415,6 +705,13 @@ def test_api_di_stampa_cablata_come_da_spec():
         "manca il PUT che salva i predefiniti nel config"
     assert "salva_font_stampante" in api, \
         "il PUT non scrive nel config delle stampanti"
+    # RIFIN 88: il senso della scritta viaggia col corpo e coi predefiniti
+    assert "senso: str | None = None" in api, \
+        "manca il senso della scritta nel corpo della stampa"
+    assert "senso=dati.senso or cfg" in api, \
+        "il senso del corpo non vince sul predefinito della stampante"
+    assert '"normale", "ruotata"' in api, \
+        "il PUT non convalida il senso contro i due valori possibili"
     main = (_RADICE / "app" / "main.py").read_text(encoding="utf-8")
     assert "include_router(stampa.router)" in main, \
         "il router di stampa non è registrato in main.py"
@@ -598,3 +895,55 @@ def test_anteprima_con_font_personalizzati_rende_png():
         assert _png_altezza(risposta.body) > base
     finally:
         config_mod.PERCORSO_CONFIG = vecchio
+
+
+def test_salva_font_endpoint_con_il_senso():
+    """RIFIN 88: il PUT salva anche il verso della scritta (e lo rilegge
+    dal config); un senso inventato risponde 400."""
+    if not FASTAPI_PRESENTE:
+        return
+    vecchio = _usa_config('[stampanti.brother-ufficio]\nmarca = "brother"\n')
+    try:
+        risposta = salva_font(nome="brother-ufficio",
+                              font=FontIn(font_titolo_mm=3.1,
+                                          font_ingredienti_mm=2.0,
+                                          font_footer_mm=1.9,
+                                          senso="ruotata"))
+        assert risposta["senso"] == "ruotata"
+        assert leggi_stampanti()[0]["senso"] == "ruotata"
+        try:
+            salva_font(nome="brother-ufficio",
+                       font=FontIn(font_titolo_mm=3.0,
+                                   font_ingredienti_mm=2.0,
+                                   font_footer_mm=1.9,
+                                   senso="storto"))
+        except HTTPException as e:
+            assert e.status_code == 400 and "Senso" in str(e.detail)
+        else:
+            raise AssertionError("il senso inventato doveva dare 400")
+    finally:
+        config_mod.PERCORSO_CONFIG = vecchio
+
+
+def test_anteprima_ruotata_rende_il_nastro_girato():
+    """RIFIN 88: l'anteprima nel senso ruotato esce larga come il nastro
+    e con la scritta girata: quello che vedi è quello che stampa."""
+    if not FASTAPI_PRESENTE or not PIL_PRESENTE:
+        return
+    vecchio = _usa_config('[stampanti.brother-ufficio]\nmarca = "brother"\n')
+    try:
+        risposta = stampa_etichetta(stampante="brother-ufficio", anteprima=1,
+                                   dati=_etichetta(altezza_mm=120.0,
+                                                   senso="ruotata"))
+        assert risposta.media_type == "image/png"
+        assert _png_larghezza(risposta.body) == int(round(62.0 * 11.25))
+        assert _png_altezza(risposta.body) == 1350
+    finally:
+        config_mod.PERCORSO_CONFIG = vecchio
+
+
+def _png_larghezza(png):
+    """La larghezza in pixel di un PNG dai byte dell'header (IHDR)."""
+    import struct
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    return struct.unpack(">II", png[16:24])[0]

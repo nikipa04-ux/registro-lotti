@@ -92,3 +92,70 @@ def test_db_nuovo_marca_subito_la_migrazione():
     conn = db.inizializza(percorso)
     assert _prezzi(conn)["PREZZO-VERO"] == pytest.approx(2.0)
     conn.close()
+
+
+def test_righe_ricetta_doppio_giro_ritoccate_una_sola_volta():
+    """RIFIN 96d: fino a qui il form spediva la quantità GIÀ canonica con
+    la u.m. scritta, e il server la riconvertiva: 500 g di farina su un
+    ingrediente canonico in kg si salvavano 0,0005 kg (mezzo grammo).
+    Al primo riavvio col codice nuovo le righe dello STESSO gruppo si
+    riconducono (x fattore inverso); le righe col ponte densità si
+    annullavano da sole e NON si toccano. Il flag impedisce il bis."""
+    percorso = os.path.join(tempfile.mkdtemp(), "db-rifin96d.sqlite")
+    conn = db.inizializza(percorso)
+    # il DB è nato PRIMA della RIFIN 96d: il flag non c'è ancora
+    conn.execute("DELETE FROM impostazioni WHERE chiave = 'rifin96d_doppio_giro_ricette'")
+    conn.commit()
+    conn.execute("INSERT INTO famiglie (id, nome) VALUES (1, 'Dolci')")
+    # farina: canonica kg; latte: canonica lt con densità; zucchero: g
+    conn.execute("INSERT INTO prodotti (id, nome, unita_misura) "
+                 "VALUES (1, 'Farina', 'kg')")
+    conn.execute("INSERT INTO prodotti (id, nome, unita_misura, densita) "
+                 "VALUES (2, 'Latte', 'lt', 1.03)")
+    conn.execute("INSERT INTO prodotti (id, nome, unita_misura) VALUES (3, 'Zucchero', 'g')")
+    conn.execute("INSERT INTO prodotti (id, nome, sigla, unita_misura) "
+                 "VALUES (9, 'Impasto', 'IMP', 'kg')")
+    conn.execute("INSERT INTO ricette (id, prodotto_id, famiglia_id, resa) "
+                 "VALUES (50, 9, 1, '1 kg')")
+    # COME LE SALVAVA LA VECCHIA UI (doppia conversione):
+    # farina: scritta 500 g -> r.qta 0,5 kg -> server 0,5/1000 = 0,0005 kg
+    # latte: scritta 1 kg -> 1,03 lt -> 1,03/1,03 = 1,0 lt (si annulla: GIUSTA)
+    # zucchero: scritta 500 g su canonica g -> um null: mai toccata dal giro
+    conn.execute(
+        "INSERT INTO ricette_righe (ricetta_id, ingrediente_id, quantita, um_scritta) "
+        "VALUES (50, 1, 0.0005, 'g'), (50, 2, 1.0, 'kg'), (50, 3, 500, NULL)"
+    )
+    conn.commit()
+    conn.close()
+
+    # PRIMO riavvio col codice nuovo: la farina torna 0,5 kg veri
+    conn = db.inizializza(percorso)
+    qta = {r["ingrediente_id"]: r["quantita"] for r in conn.execute(
+        "SELECT ingrediente_id, quantita FROM ricette_righe WHERE ricetta_id = 50"
+    ).fetchall()}
+    assert qta[1] == pytest.approx(0.5)      # 500 g veri in canonica kg
+    assert qta[2] == pytest.approx(1.0)      # ponte densità: già giusta, intatta
+    assert qta[3] == pytest.approx(500)      # senza um_scritta: mai toccata
+    conn.close()
+
+    # SECONDO riavvio: il flag ferma tutto, anche se la riga ora è giusta
+    conn = db.inizializza(percorso)
+    qta = {r["ingrediente_id"]: r["quantita"] for r in conn.execute(
+        "SELECT ingrediente_id, quantita FROM ricette_righe WHERE ricetta_id = 50"
+    ).fetchall()}
+    assert qta[1] == pytest.approx(0.5)
+    assert qta[2] == pytest.approx(1.0)
+    assert qta[3] == pytest.approx(500)
+    conn.close()
+
+
+def test_db_nuovo_marca_subito_anche_la_migrazione_ricette():
+    """Un DB nato col codice nuovo marca subito la RIFIN 96d (zero righe):
+    le righe scritte da qui in poi viaggiano già convertite una volta."""
+    percorso = os.path.join(tempfile.mkdtemp(), "db-nuovo-96d.sqlite")
+    conn = db.inizializza(percorso)
+    flag = conn.execute(
+        "SELECT valore FROM impostazioni WHERE chiave = 'rifin96d_doppio_giro_ricette'"
+    ).fetchone()
+    assert flag is not None and flag["valore"] == "fatto"
+    conn.close()

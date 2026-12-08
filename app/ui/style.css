@@ -207,6 +207,13 @@ th.num, td.num { text-align: right; }
 
 .modal.largo { width: 880px; min-height: min(740px, calc(100vh - 40px)); }
 
+/* RIFIN 96c: toggle g/kg delle dosi nel dettaglio ricetta ("come scritte"
+   mostra la dose così com'è stata inserita, g e kg riconducono le righe
+   di peso all'unità scelta) */
+.um-toggle { display: inline-flex; gap: 4px; margin-left: 10px; vertical-align: middle; }
+.um-toggle .btn.mini { padding: 2px 10px; }
+.um-toggle .btn.active { background: var(--brand); color: #fff; border-color: var(--brand); font-weight: 600; }
+
 /* RIFIN 57: "Nuovo ingrediente" più LARGO e caselle ALLINEATE: griglia a
    4 colonne fisse (prima la riga con 5 campi mischiava larghezze diverse,
    ogni casella era strettissima e il bottone "Crea ingrediente" finiva
@@ -364,17 +371,32 @@ td.td-scad { white-space: nowrap; min-width: 140px; }
    (bordo sinistro fisso a 24px dalla colonna contenuti) e larga tutto lo
    spazio disponibile fino a un massimo di 720px.
    Su schermi stretti (< 1400px) resta il comportamento classico:
-   la scheda si apre sotto le card. */
+   la scheda si apre sotto le card.
+   La scheda del MAGAZZINO non è più inclusa (RIFIN 97): Nicolas la
+   voleva SEMPRE sotto le card, non compressa nel pannello laterale. */
 @media (min-width: 1400px) {
-  #dettaglio-anagrafica,
-  #dettaglio-magazzino {
+  #dettaglio-anagrafica {
     position: fixed; top: 16px; bottom: 16px; left: 1244px; right: 16px;
     max-width: 720px; margin: 0; overflow-y: auto; z-index: 40;
     box-shadow: 0 10px 32px rgba(15, 23, 42, 0.14);
   }
   /* il pannello scrolla tutto intero: niente doppio scroll interno */
-  #dettaglio-anagrafica-testo,
-  #dettaglio-magazzino-testo { max-height: none; overflow: visible; }
+  #dettaglio-anagrafica-testo { max-height: none; overflow: visible; }
+}
+
+/* RIFIN 97: le TRE card del magazzino (Da ordinare, Giacenze, Esauriti)
+   sono SLOT compatti che scrollano DENTRO: l'intestazione della card
+   resta fissa, l'intestazione della tabella pure (sticky) e la pagina
+   resta corta anche con molte righe. La scheda di dettaglio, che ora
+   apre SOTTO, scrolla dentro il suo slot come le altre (70vh). */
+#mag-da-ordinare, #tabella-magazzino, #mag-esauriti {
+  max-height: min(420px, 60vh); overflow: auto;
+}
+#mag-da-ordinare thead th,
+#tabella-magazzino thead th,
+#mag-esauriti thead th {
+  position: sticky; top: 0; z-index: 1;
+  background: var(--card); box-shadow: 0 1px 0 var(--line);
 }
 .chip-allergene { cursor: pointer; user-select: none; }
 .chip-allergene:hover { opacity: 0.8; }

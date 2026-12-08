@@ -25,19 +25,57 @@ class ErroreStampante(Exception):
 
 
 class BrotherAdapter:
-    """Brother QL-700 (nastro DK-22205, 62 mm continuo) via brother_ql.
+    """Brother QL-700 (nastro DK-22205, 62 mm continuo) via brother_ql 0.9.x.
 
-    Il canale è il formato backend://identificativo della libreria:
-    su Windows col driver ufficiale è 'printer://Brother QL-700'.
+    RIFIN 96: il canale di default è "auto" e funziona uguale su
+    Windows e Linux: la stampante collegata si SCOPRE da sola al momento
+    della stampa (su Windows via libusb/pyusb, su Linux prima il modulo
+    usblp e se non c'è libusb). Chi vuole può ancora scrivere il canale
+    esplicito in config/stampanti.toml: usb://0x04f9:0x209b,
+    /dev/usb/lp0, tcp://indirizzo.
     """
 
-    def __init__(self, modello="QL-700", nastro="62",
-                 canale="printer://Brother QL-700"):
+    def __init__(self, modello="QL-700", nastro="62", canale="auto"):
         self.modello = modello or "QL-700"
         self.nastro = nastro or "62"
-        self.canale = canale or "printer://Brother QL-700"
+        self.canale = canale or "auto"
 
-    def stampa(self, img):
+    def _scopri_canale(self, backend_validi):
+        """RIFIN 96: trova la QL collegata e dice come parlarle. Su
+        Windows pyusb (libusb); su Linux prima usblp (/dev/usb/lpX) e,
+        se non c'è, libusb. Ritorna (backend, identificativo) pronti
+        per send(); se non trova niente, l'errore spiega cos'è mancato.
+        """
+        from brother_ql.backends.helpers import discover
+        prove = (["pyusb"] if sys.platform == "win32"
+                 else ["linux_kernel", "pyusb"])
+        ultima = "nessun tentativo"
+        for backend in prove:
+            if backend not in backend_validi:
+                continue
+            try:
+                trovate = discover(backend)
+            except Exception as e:      # libusb assente, permesi, usblp non caricato
+                ultima = f"{backend}: {e}"
+                continue
+            if trovate:
+                identificativo = trovate[0]
+                if isinstance(identificativo, dict):
+                    identificativo = identificativo.get("identifier", "")
+                return backend, identificativo
+            ultima = f"{backend}: nessuna stampante"
+        raise ErroreStampante(
+            "Nessuna stampante Brother trovata (" + ultima +
+            "). Collega la QL-700 e accendila: su Windows il canale "
+            "automatico vuole libusb (Zadig), su Linux il modulo usblp "
+            "oppure libusb")
+
+    def stampa(self, img, copie=1):
+        # RIFIN 94: quante etichette uscire (il portiere è l'API, qui si
+        # difende lo stesso: un numero assurdo diventa 1)
+        copie = int(copie or 1)
+        if copie < 1:
+            copie = 1
         # fix noto: brother_ql usa Image.ANTIALIAS, rimosso da Pillow 10
         # (alias silenzioso, prima di qualunque chiamata alla libreria)
         try:
@@ -47,21 +85,57 @@ class BrotherAdapter:
         except ImportError:
             pass   # lo dice meglio l'import qui sotto
         try:
-            from brother_ql.conversion import convert
+            from brother_ql import BrotherQLRaster
+            from brother_ql.backends import available_backends
             from brother_ql.backends.helpers import send
+            from brother_ql.conversion import convert
         except ImportError:
             raise ErroreStampante(
                 "Libreria brother_ql non installata "
                 "(python -m pip install brother_ql)")
 
-        if "://" in self.canale:
-            backend, _, identificativo = self.canale.partition("://")
+        # RIFIN 95/96: il canale. "auto" = lo scopre da sola (uguale su
+        # Windows e Linux); altrimenti lo esplicita il config
+        canale = (self.canale or "auto").strip()
+        if canale in ("", "auto"):
+            backend, identificativo = self._scopri_canale(available_backends)
+        elif canale.startswith("pyusb://"):
+            backend, identificativo = "pyusb", canale[len("pyusb://"):]
+        elif canale.startswith("network://"):
+            backend, identificativo = "network", canale[len("network://"):]
+        elif canale.startswith("linux_kernel://"):
+            backend, identificativo = ("linux_kernel",
+                                       canale[len("linux_kernel://"):])
+        elif canale.startswith("usb://") or canale.startswith("0x"):
+            backend, identificativo = "pyusb", canale
+        elif canale.startswith("tcp://"):
+            backend, identificativo = "network", canale
+        elif canale.startswith("/dev/") or canale.startswith("lp"):
+            backend, identificativo = "linux_kernel", canale
         else:
-            backend, identificativo = "pyusb", self.canale
+            raise ErroreStampante(
+                f'Canale Brother non capito: "{canale}". Scrivi "auto" '
+                '(la scopre da sola) oppure "usb://0x04f9:0x209b" '
+                '(Windows), "/dev/usb/lp0" (Linux), "tcp://indirizzo" '
+                "(di rete)")
+        if backend not in available_backends:
+            raise ErroreStampante(
+                f'Backend Brother "{backend}" sconosciuto (i validi: '
+                + ", ".join(available_backends) +
+                '): sistema "canale" in config/stampanti.toml')
+        # il backend del kernel vuole l'identificativo col prefisso
+        # file:// (brother_ql: file:///dev/usb/lp0)
+        if backend == "linux_kernel" and \
+                not identificativo.startswith("file://"):
+            identificativo = "file://" + identificativo
         try:
-            istruzioni = convert(model=self.modello, label=self.nastro,
-                                 images=[img], rotate="auto")
-            send(data=istruzioni, printer_identifier=identificativo,
+            # RIFIN 94/95: le COPIE sono N etichette nello STESSO lavoro:
+            # il protocollo raster attiva la LAMA a ogni etichetta
+            # (add_cut_every(1) dentro il loop di convert), quindi il
+            # rullo esce già tagliato: una striscia per copia
+            qlr = BrotherQLRaster(self.modello)
+            convert(qlr, [img] * copie, self.nastro, rotate="auto")
+            send(qlr.data, printer_identifier=identificativo,
                  backend_identifier=backend)
         except ErroreStampante:
             raise
@@ -70,7 +144,8 @@ class BrotherAdapter:
                 f"La Brother {self.modello} non risponde ({e}): controlla "
                 "che sia accesa, collegata e che il nastro DK sia inserito")
         return {"ok": True, "marca": "brother", "modello": self.modello,
-                "nastro": self.nastro, "canale": self.canale}
+                "nastro": self.nastro, "canale": self.canale,
+                "copie": copie}
 
 
 class DymoAdapter:
@@ -84,8 +159,14 @@ class DymoAdapter:
     def __init__(self, coda, px_per_mm=11.81):
         self.coda = coda or ""
         self.px_per_mm = float(px_per_mm or 11.81)
+        self._copie = 1   # RIFIN 94: le decide stampa()
 
-    def stampa(self, img):
+    def stampa(self, img, copie=1):
+        # RIFIN 94: quante etichette uscire (difesa interna come in Brother)
+        copie = int(copie or 1)
+        if copie < 1:
+            copie = 1
+        self._copie = copie
         if sys.platform == "win32":
             return self._stampa_windows(img)
         return self._stampa_linux(img)
@@ -103,10 +184,12 @@ class DymoAdapter:
             dc = win32ui.CreateDC()
             dc.CreatePrinterDC(self.coda)
             dc.StartDoc("Registro Lotti - etichetta ingredienti")
-            dc.StartPage()
-            ImageWin.Dib(img.convert("RGB")).draw(
-                dc.GetHandleOutput(), (0, 0, img.width, img.height))
-            dc.EndPage()
+            # RIFIN 94: N copie = N pagine identiche, UNA volta sola aperta
+            for _ in range(self._copie):
+                dc.StartPage()
+                ImageWin.Dib(img.convert("RGB")).draw(
+                    dc.GetHandleOutput(), (0, 0, img.width, img.height))
+                dc.EndPage()
             dc.EndDoc()
         except ErroreStampante:
             raise
@@ -115,7 +198,7 @@ class DymoAdapter:
                 f'La coda "{self.coda}" non ha stampato ({e}): controlla il '
                 "driver DYMO e che la LabelWriter sia accesa")
         return {"ok": True, "marca": "dymo", "coda": self.coda,
-                "piattaforma": "windows"}
+                "piattaforma": "windows", "copie": self._copie}
 
     def _stampa_linux(self, img):
         # PDF alla densità GIUSTA per il nastro (px_per_mm → dpi), poi lp
@@ -125,7 +208,7 @@ class DymoAdapter:
             img.save(percorso, "PDF",
                      resolution=int(round(self.px_per_mm * 25.4)))
             esito = subprocess.run(
-                ["lp", "-d", self.coda, percorso],
+                ["lp", "-d", self.coda, "-n", str(self._copie), percorso],
                 capture_output=True, timeout=60)
         except OSError as e:
             raise ErroreStampante(
@@ -146,7 +229,7 @@ class DymoAdapter:
                 + (f" ({dettaglio})" if dettaglio else
                    ": controlla che CUPS la conosca"))
         return {"ok": True, "marca": "dymo", "coda": self.coda,
-                "piattaforma": "linux"}
+                "piattaforma": "linux", "copie": self._copie}
 
 
 # il registro degli adattatori è l'unico punto da toccare per una marca nuova

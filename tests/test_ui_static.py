@@ -312,3 +312,184 @@ def test_lista_ricette_scrolla_dentro_la_sua_card():
         "l'intestazione della lista non resta fissa mentre scorri"
     assert "#dettaglio-ricetta-testo" in css and "70vh" in css, \
         "il dettaglio ricetta non scrolla dentro la sua card"
+
+
+def test_senso_stampa_wired_nellui():
+    """RIFIN 88: il senso della scritta si sceglie dal dialogo (normale o
+    ruotata di 90 gradi), l'anteprima segue e il valore viaggia col
+    corpo della stampa e coi predefiniti della stampante. Qui si
+    controlla che il wiring non si stacchi, UI e API insieme."""
+    assert 'id="stampa-senso"' in HTML, "manca il selettore del senso nel dialogo"
+    assert 'value="ruotata"' in HTML, "manca l'opzione ruotata nel selettore"
+    assert 'value="ruotata-inversa"' in HTML, \
+        "RIFIN 92: manca l'opzione ruotata-inversa nel selettore"
+    assert 'senso: $("stampa-senso").value' in JS, \
+        "il senso scelto non viaggia nel corpo della stampa"
+    assert "applicaFontDellaStampa(STAMPA_LISTA" in JS or \
+        "cfg.senso" in JS, "il senso non parte dai predefiniti della stampante"
+    assert 'addEventListener("change", aggiornaAnteprimaStampa)' in JS, \
+        "cambiare il senso non rilancia l'anteprima"
+    api = (Path(__file__).resolve().parent.parent / "app" / "stampa" / "api.py").read_text(encoding="utf-8")
+    assert "senso: str | None = None" in api, "l'API non accetta il senso"
+
+
+def test_copie_stampa_wired_nellui():
+    """RIFIN 94: il numero di copie si sceglie nel dialogo e viaggia
+    nell'URL della stampa (?copie=N): l'anteprima resta una, le copie
+    contano quando si preme Stampa. UI, JS e API insieme."""
+    assert 'id="stampa-copie"' in HTML, "manca il campo copie nel dialogo"
+    assert 'min="1" max="50"' in HTML, "manca il limite del campo copie"
+    assert "leggiCopieStampa" in JS, "manca la lettura del campo copie"
+    assert '"&copie=" + encodeURIComponent(copie)' in JS, \
+        "le copie non viaggiano nell'URL della stampa"
+    assert '$("stampa-copie").value = 1' in JS, \
+        "aprendo il dialogo le copie non ripartono da 1"
+    api = (Path(__file__).resolve().parent.parent / "app" / "stampa" / "api.py").read_text(encoding="utf-8")
+    assert "copie: int = Query(1)" in api, "l'API non accetta le copie"
+    assert "copie=copie" in api, "l'API non passa le copie all'adapter"
+
+
+def test_testo_etichetta_editabile_wired_nellui():
+    """RIFIN 90: il dialogo di stampa non riguarda solo nastro e font:
+    il TESTO si edita (prodotto, ingredienti, allergeni, lotto, date,
+    conservazione), precompilato dal verbale, con l'anteprima che segue
+    le correzioni. Qui si controlla che il wiring non si stacchi."""
+    for id_campo in ("stampa-nome", "stampa-ingredienti", "stampa-allergeni",
+                     "stampa-lotto", "stampa-data-prod", "stampa-data-scad",
+                     "stampa-conservazione"):
+        assert f'id="{id_campo}"' in HTML, f"manca il campo {id_campo} nel dialogo"
+        assert id_campo in JS, f"il JS non tocca il campo {id_campo}"
+    assert "function leggiTestoStampa" in JS, \
+        "il corpo della stampa non nasce dai campi del dialogo"
+    assert 'join("\\n")' in JS, \
+        "gli ingredienti non si precompilano uno per riga"
+    assert "leggiTestoStampa()" in JS, \
+        "anteprima e stampa non partono dal testo editato"
+
+
+def test_dosi_ricetta_come_scritte_e_toggle_g_kg_wired_nellui():
+    """RIFIN 96c: il dettaglio ricetta mostra le dosi COME LE HAI SCRITTE
+    (dose_qta + dose_um, RIFIN 51: l'acqua scritta in kg non torna più
+    fuori in lt) e il toggle g/kg riconduce le righe di peso all'unità
+    scelta. Il wiring si controlla ai DUE capi: la logica deve calcolare
+    la dose e la UI deve usarla, non la quantità canonica."""
+    logica = (Path(__file__).resolve().parent.parent / "app" / "logic" / "ricette.py").read_text(encoding="utf-8")
+    assert 'r["dose_qta"]' in logica and 'r["dose_um"]' in logica, \
+        "dettaglio_ricetta non calcola la dose come scritta"
+    assert "RICETTA_UM_VISUAL" in JS, "manca la modalità di vista delle dosi"
+    assert "doseRigaRicetta" in JS, "la UI non legge dose_qta/dose_um"
+    assert "fattoreRiga(r.um, RICETTA_UM_VISUAL, r.densita)" in JS, \
+        "il toggle g/kg non converte via um/densità"
+    for id_toggle in ("ric-um-scritta", "ric-um-g", "ric-um-kg"):
+        assert id_toggle in JS, "manca il bottone " + id_toggle + " nel dettaglio"
+    # la riga del dettaglio NON mostra più la quantità canonica col suo um:
+    # il vecchio rendering ('</span><b>' + quantita + um) è sostituito dalla dose
+    assert "</span><b>\" + fmt(r.quantita) + \" \" + esc(r.um || \"\") + \"</b></div>" not in JS, \
+        "il dettaglio ricetta mostra ancora la quantità canonica, non la dose scritta"
+
+
+def test_salva_ricetta_spedisce_la_dose_come_scritta_rifin96d():
+    """RIFIN 96d: il payload della ricetta manda la quantità nella u.m.
+    SCRITTA ('500' + 'g'), non quella canonica già convertita: il backend
+    riconverte una volta sola (prima la riconvertiva due e i 500 g di una
+    farina in kg si salvavano mezzo grammo)."""
+    assert "quantita: f ? r.qta / f : r.qta" in JS, \
+        "la dose non viene riportata nella u.m. scelta prima del salvataggio"
+    assert "um: f ? r.umSel : null" in JS, \
+        "la u.m. viaggia solo quando è davvero convertibile"
+    # il vecchio giro (quantità canonica + um scritta insieme) è sparito
+    assert "quantita: r.qta,\n          // RIFIN 51" not in JS
+
+
+def test_magazzino_ricerca_e_slot_wired_nellui():
+    """RIFIN 97: il magazzino ha la sua casella di ricerca (prodotto, marca,
+    lotto: filtra le TRE card insieme ai chip, senza rifetch), le tre card
+    sono SLOT compatti che scrollano DENTRO, e la scheda di dettaglio apre
+    SOTTO le card: il pannello laterale fisso per il magazzino è tolto."""
+    assert 'id="cerca-magazzino"' in HTML, "manca la casella di ricerca nel magazzino"
+    assert "MAG_TESTO" in JS, "manca la ricerca libera del magazzino"
+    assert '$("cerca-magazzino").addEventListener("input"' in JS, \
+        "digitare non rifiltra le card"
+    # la ricerca entra in TUTTE e TRE le card
+    assert "magCoincide(s.nome)" in JS                 # Da ordinare
+    assert "magCoincide(r.prodotto, r.marca, r.codice_lotto)" in JS   # Esauriti
+    assert "magCoincide(g.s.nome, ...g.marche.map" in JS   # Giacenze
+    # la scheda apre SOTTO: il vecchio guard del pannello laterale è via
+    assert 'getComputedStyle($("dettaglio-magazzino"))' not in JS, \
+        "la scheda del magazzino ha ancora il guard del pannello laterale"
+    css = (UI / "style.css").read_text(encoding="utf-8")
+    i = css.find("@media (min-width: 1400px)")
+    blocco = css[i:] if i >= 0 else ""
+    assert "#dettaglio-magazzino" not in blocco, \
+        "la scheda del magazzino è ancora nel pannello laterale fisso"
+    # le tre card sono slot a scroll interno
+    assert "#mag-da-ordinare, #tabella-magazzino, #mag-esauriti" in css, \
+        "le tre card del magazzino non sono slot"
+    assert "max-height: min(420px, 60vh); overflow: auto;" in css, \
+        "gli slot del magazzino non scrollano dentro"
+    assert "#mag-esauriti thead th" in css, \
+        "l'intestazione delle tabelle non resta ferma dentro lo slot"
+
+
+def test_magazzino_azzera_e_ripristina_diretti_dalle_righe_rifin97b():
+    """RIFIN 97b: l'azzeramento della residua e il ripristino si fanno
+    anche DIRETTAMENTE dalle righe (prima solo nella scheda del lotto,
+    a tre clic di profondità): bottone "0" su ogni lotto del pannello
+    "Lotti in giacenza", "↩" sulle righe AZZERATE di "Esauriti". I lotti
+    chiusi dalle produzioni restano non ripristinabili."""
+    # bottone 0 su ogni riga lotto del pannello (e la mappa per la conferma)
+    assert "data-azzera='" in JS, "manca il bottone di azzeramento sulla riga"
+    assert "MAG_LOTTI_RIGA[l.id] = { ...l, um }" in JS, \
+        "la conferma non ha i dati della riga (codice, residua, u.m.)"
+    assert '$("dettaglio-magazzino-testo").addEventListener("click", async e =>' in JS
+    assert 'closest("button[data-azzera]")' in JS, \
+        "il clic sul bottone 0 non azzera"
+    # bottone ↩ solo sulle righe AZZERATE di Esauriti
+    assert "data-ripristina=\"" in JS, \
+        "manca il bottone di ripristino sulla riga di Esauriti"
+    assert "r.come === \"azzerato\"" in JS, \
+        "il ripristino di riga è offerto anche ai lotti chiusi dalle produzioni"
+    assert 'closest("button[data-ripristina]")' in JS
+    # la conferma del ripristino dice QUANTO torna (foto pre-azzeramento)
+    assert "l.residua_pre_azzeramento != null" in JS
+    # il refresh dopo l'operazione è quello giusto (sezioni da ricalcolare)
+    assert "function aggiornaDopoAzzeramento()" in JS and \
+        "aggiornaDopoAzzeramento();" in JS
+
+
+def test_arrivi_ricerca_per_data_arrivo_rifin97c():
+    """RIFIN 97c: negli Arrivi si può restringere la lista (e l'Excel)
+    a un intervallo di DATE DI ARRIVO, estremi inclusi. Due input data
+    dal/al accanto agli altri filtri; il server valida e rifiuta dal > al
+    con un messaggio chiaro (422)."""
+    from pathlib import Path
+    html = (UI / "index.html").read_text()
+    api_arrivi = Path("app/api/arrivi.py").read_text()
+    api_esporta = Path("app/api/esporta.py").read_text()
+
+    # i due input data nella barra dei filtri degli Arrivi
+    assert 'id="fil-dal"' in html and 'type="date"' in html, \
+        "manca l'input data \"dal\" nella barra degli Arrivi"
+    assert 'id="fil-al"' in html, "manca l'input data \"al\""
+
+    # il frontend li manda all'API e reagisce al cambio (insieme agli
+    # altri filtri, non alla digitazione)
+    assert 'dal: $("fil-dal").value' in JS and 'al: $("fil-al").value' in JS
+    assert '"fil-dal", "fil-al"' in JS, \
+        "i due input data non fanno ricaricare la lista"
+    # il messaggio del server (422) arriva all'utente, non un generico HTTP
+    assert 'await risposta.json();' in JS or ".json()" in JS
+    # l'Excel esporta con lo stesso filtro attivo
+    assert '"&dal=" + encodeURIComponent($("fil-dal").value)' in JS and \
+        '"&al=" + encodeURIComponent($("fil-al").value)' in JS
+
+    # il backend filtra su li.data_arrivo e valida le date
+    assert "valida_date_arrivo" in api_arrivi and \
+        "from ..logic.arrivi import" in api_arrivi
+    assert "li.data_arrivo >= ?" in api_arrivi and \
+        "li.data_arrivo <= ?" in api_arrivi
+    assert "HTTPException(422, str(e))" in api_arrivi
+    # l'export passa dal/al alla stessa query degli arrivi
+    assert "_arrivi_api(testo, fornitore_id, prodotto_id, finestra," \
+        in api_esporta and "dal, al)[\"righe\"]" in api_esporta, \
+        "l'Excel non riceve il filtro per data"

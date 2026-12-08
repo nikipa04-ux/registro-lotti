@@ -44,6 +44,10 @@ class EtichettaIn(BaseModel):
     font_titolo_mm: float | None = None
     font_ingredienti_mm: float | None = None
     font_footer_mm: float | None = None
+    # RIFIN 88: senso della scritta ('normale' | 'ruotata'); RIFIN 92:
+    # anche 'ruotata-inversa' (l'altro verso). None = il predefinito
+    # della stampante
+    senso: str | None = None
 
 
 @router.get("/stampanti")
@@ -55,9 +59,21 @@ def elenco_stampanti():
 @router.post("")
 def stampa_etichetta(stampante: str = Query(...),
                      anteprima: int = Query(0),
+                     copie: int = Query(1),
                      dati: EtichettaIn = Body(...)):
     """Anteprima (?anteprima=1, solo PNG, niente stampante) o stampa reale
-    dell'etichetta del verbale."""
+    dell'etichetta del verbale. ?copie=N = quante etichette uscire
+    (RIFIN 94): per l'anteprima non conta, alla stampa sì."""
+    # RIFIN 94: il numero di copie lo valida l'API prima di tutto: il
+    # messaggio dice il campo giusto, non un errore generico
+    if not isinstance(copie, int) or copie < 1:
+        raise HTTPException(
+            400, "Il numero di copie non è valido: scrivi un numero "
+            "intero da 1 in su (1 = una sola etichetta)")
+    if copie > 50:
+        raise HTTPException(
+            400, f"Troppe copie ({copie}): massimo 50 per stampa. "
+                 "Rilancia la stampa per le altre")
     cfg = trova_stampante(stampante)
     if cfg is None:
         raise HTTPException(
@@ -81,6 +97,8 @@ def stampa_etichetta(stampante: str = Query(...),
         font_titolo_mm=dati.font_titolo_mm or cfg["font_titolo_mm"],
         font_ingredienti_mm=dati.font_ingredienti_mm or cfg["font_ingredienti_mm"],
         font_footer_mm=dati.font_footer_mm or cfg["font_footer_mm"],
+        # RIFIN 88: il senso della scritta, stesso merge a tre livelli
+        senso=dati.senso or cfg["senso"],
     )
     try:
         img = etichetta.render()
@@ -99,11 +117,11 @@ def stampa_etichetta(stampante: str = Query(...),
             f"(le marche note sono: {', '.join(sorted(ADATTATORI))})")
     if cfg["marca"] == "brother":
         adattatore = classe(modello=cfg["modello"] or "QL-700",
-                            canale=cfg["canale"] or "printer://Brother QL-700")
+                            canale=cfg["canale"] or "auto")   # RIFIN 96
     else:
         adattatore = classe(coda=cfg["coda"], px_per_mm=cfg["px_per_mm"])
     try:
-        report = adattatore.stampa(img)
+        report = adattatore.stampa(img, copie=copie)   # RIFIN 94
     except ErroreStampante as e:
         raise HTTPException(503, str(e))
     return {"report": report}
@@ -111,16 +129,19 @@ def stampa_etichetta(stampante: str = Query(...),
 
 class FontIn(BaseModel):
     """Le grandezze dei font da salvare come PREDEFINITE della stampante
-    (RIFIN 86): finiscono nel config, riga per riga, commenti salvi."""
+    (RIFIN 86), più il senso della scritta (RIFIN 88): finiscono nel
+    config, riga per riga, commenti salvi."""
     font_titolo_mm: float
     font_ingredienti_mm: float
     font_footer_mm: float
+    senso: str | None = None      # None = non toccarlo
 
 
 @router.put("/stampanti/{nome}/font")
 def salva_font(nome: str, font: FontIn = Body(...)):
-    """Salva le tre grandezze per la stampante X nel config. Limite di
-    misura: fino a 8 mm per parte (oltre non sta sul nastro da 62 mm)."""
+    """Salva le tre grandezze (e il senso, se passato) per la stampante X
+    nel config. Limite di misura: fino a 8 mm per parte (oltre non sta sul
+    nastro da 62 mm)."""
     for valore, parte in ((font.font_titolo_mm, "titolo"),
                           (font.font_ingredienti_mm, "ingredienti"),
                           (font.font_footer_mm, "footer")):
@@ -128,18 +149,26 @@ def salva_font(nome: str, font: FontIn = Body(...)):
             raise HTTPException(
                 400, f"Grandezza del font {parte} fuori misura: scrivi un "
                 "numero di millimetri tra 0.1 e 8")
+    if font.senso is not None and font.senso not in ("normale", "ruotata"):
+        raise HTTPException(
+            400, f'Senso di stampa "{font.senso}" non valido: "normale" '
+            'oppure "ruotata"')
     if trova_stampante(nome) is None:
         raise HTTPException(
             404, f'Stampante "{nome}" sconosciuta: controlla il nome della '
             "sezione in config/stampanti.toml")
     if not salva_font_stampante(nome, font.font_titolo_mm,
                                 font.font_ingredienti_mm,
-                                font.font_footer_mm):
+                                font.font_footer_mm,
+                                senso=font.senso):
         raise HTTPException(
             500, "config/stampanti.toml non è raggiungibile: aggiorna a mano "
             "le tre chiavi font_titolo_mm, font_ingredienti_mm, "
             "font_footer_mm")
-    return {"salvato": nome,
-            "font_titolo_mm": font.font_titolo_mm,
-            "font_ingredienti_mm": font.font_ingredienti_mm,
-            "font_footer_mm": font.font_footer_mm}
+    risposta = {"salvato": nome,
+                "font_titolo_mm": font.font_titolo_mm,
+                "font_ingredienti_mm": font.font_ingredienti_mm,
+                "font_footer_mm": font.font_footer_mm}
+    if font.senso is not None:
+        risposta["senso"] = font.senso
+    return risposta

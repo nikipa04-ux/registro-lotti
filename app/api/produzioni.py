@@ -175,7 +175,14 @@ def dettaglio_produzione(lotto_id: int):
                 ).fetchone()
                 tipo = "produzione interna"
             if src:
-                deriva_da.append({**dict(src), "origine": tipo, "origine_raw": c["origine"],
+                # RIFIN 96b: lotto_origine_id e prodotto_id vanno al
+                # client: senza di loro il form di modifica (RIFIN 76)
+                # risalvava i consumi SENZA il lotto e il server li
+                # rifiutava ("Lotto in ingresso inesistente")
+                deriva_da.append({**dict(src),
+                                  "lotto_origine_id": c["lotto_origine_id"],
+                                  "prodotto_id": c["prodotto_id"],
+                                  "origine": tipo, "origine_raw": c["origine"],
                                   "quantita_usata": c["quantita_usata"]})
 
         # AVANTI: chi ha consumato questo lotto

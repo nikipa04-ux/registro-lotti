@@ -35,9 +35,12 @@ def _risposta(cosa, foglio, intestazioni, righe, larghezze=None):
 
 @router.get("/arrivi")
 def esporta_arrivi(testo: str = "", fornitore_id: int = 0,
-                   prodotto_id: int = 0, finestra: str = "all"):
-    """La tabella Arrivi con i filtri attivi (stessi parametri della vista)."""
-    righe = _arrivi_api(testo, fornitore_id, prodotto_id, finestra)["righe"]
+                   prodotto_id: int = 0, finestra: str = "all",
+                   dal: str = "", al: str = ""):
+    """La tabella Arrivi con i filtri attivi (stessi parametri della vista,
+    intervallo di data incluso: RIFIN 97c)."""
+    righe = _arrivi_api(testo, fornitore_id, prodotto_id, finestra,
+                        dal, al)["righe"]
     return _risposta(
         "arrivi", "Arrivi",
         ["Prodotto", "Marca", "Lotto", "Fornitore", "Arrivo", "Scadenza",

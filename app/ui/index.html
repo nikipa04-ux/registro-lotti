@@ -189,6 +189,9 @@
           <option value="7">In scadenza ≤ 7 giorni</option>
           <option value="scad">Scaduti</option>
         </select>
+        <!-- RIFIN 97c: ricerca PER DATA DI ARRIVO (intervallo, estremi inclusi) -->
+        <input type="date" id="fil-dal" title="Arrivi registrati dal (incluso)">
+        <input type="date" id="fil-al" title="Arrivi registrati fino al (incluso)">
         <span id="contatore-arrivi" class="muted"></span>
         <button class="btn" id="btn-nuovo-arrivo">+ Nuovo arrivo</button>
         <button class="btn sec" id="exp-arrivi" title="Esporta la tabella filtrata dei lotti in ingresso in Excel">⬇ Excel</button>
@@ -247,7 +250,11 @@
       La copertura dice quanti giorni l'ingrediente dura ancora al ritmo attuale;
       sotto i 7 giorni finisce in "Da ordinare" (rosso sotto i 3).</p>
 
-      <div class="toolbar">
+      <!-- RIFIN 97: casella di ricerca interna (filtra le TRE card insieme
+           ai chip di conservazione) -->
+      <div class="toolbar filtri">
+        <input id="cerca-magazzino" type="search"
+               placeholder="Cerca prodotto, marca o lotto…">
         <div class="chip-filtri" id="mag-chips"></div>
         <button class="btn sec" id="exp-magazzino" title="Esporta la giacenza del magazzino in Excel">⬇ Excel</button>
       </div>
@@ -819,13 +826,58 @@
 <div class="overlay" id="overlay-stampa" hidden>
   <div class="modal">
     <h2>🖨️ Stampa etichetta</h2>
-    <p class="sub">Scegli la stampante: l'anteprima segue il nastro di quella scelta. Il lotto interno è già dentro il footer dell'etichetta.</p>
+    <p class="sub">Scegli la stampante, sistema il testo come lo vuoi e controlla l'anteprima: il lotto è già dentro il footer dell'etichetta.</p>
     <div class="chips" id="stampa-chips"></div>
+    <div class="f-row">
+      <div class="f-campo">
+        <label for="stampa-nome">Prodotto</label>
+        <input id="stampa-nome" type="text" autocomplete="off">
+      </div>
+      <div class="f-campo">
+        <label for="stampa-lotto">Lotto</label>
+        <input id="stampa-lotto" type="text" autocomplete="off">
+      </div>
+    </div>
+    <div class="f-campo">
+      <label for="stampa-ingredienti">Ingredienti (uno per riga)</label>
+      <textarea id="stampa-ingredienti" rows="4"></textarea>
+      <div class="hint">Uno per riga, come devono comparire. L'ingrediente che contiene un allergene va in maiuscolo grassetto da solo.</div>
+    </div>
+    <div class="f-row">
+      <div class="f-campo">
+        <label for="stampa-allergeni">Allergeni da evidenziare</label>
+        <input id="stampa-allergeni" type="text" placeholder="es. frumento, latte" autocomplete="off">
+        <div class="hint">Separati da virgola: ogni ingrediente che ne contiene uno va in evidenza.</div>
+      </div>
+      <div class="f-campo">
+        <label for="stampa-conservazione">Conservazione</label>
+        <input id="stampa-conservazione" type="text" placeholder="es. Frigo +4°C" autocomplete="off">
+      </div>
+    </div>
+    <div class="f-row">
+      <div class="f-campo">
+        <label for="stampa-data-prod">Prodotto il</label>
+        <input id="stampa-data-prod" type="date" autocomplete="off">
+      </div>
+      <div class="f-campo">
+        <label for="stampa-data-scad">Scade il</label>
+        <input id="stampa-data-scad" type="date" autocomplete="off">
+      </div>
+    </div>
     <div class="f-row">
       <div class="f-campo">
         <label for="stampa-lunghezza">Lunghezza nastro (mm)</label>
         <input id="stampa-lunghezza" type="number" min="20" max="1000" step="1" placeholder="automatica" autocomplete="off">
         <div class="hint">Vuoto = lunghezza automatica (quanto serve il testo). Il nastro DK-22205 è continuo: scrivi i millimetri e l'etichetta esce di quella lunghezza.</div>
+      </div>
+      <div class="f-campo">
+        <label for="stampa-senso">Senso di stampa</label>
+        <select id="stampa-senso">
+          <option value="normale">Normale (righe attraverso il nastro)</option>
+          <option value="ruotata">Ruotata (scritta girata di 90°)</option>
+          <option value="ruotata-inversa">Ruotata inversa (90° nell'altro verso)</option>
+        </select>
+        <div class="hint">Ruotata: le righe corrono lungo la striscia e si impilano nella larghezza del nastro, come il dorso di un libro. Con lunghezza automatica il testo va a capo da solo: le righe si allargano finché tutto sta nella larghezza. Ruotata inversa: stessa etichetta, ma girata nell'altro verso (per quando il nastro esce montato al contrario e la scritta arriva capovolta).</div>
       </div>
     </div>
     <div class="f-row">
@@ -851,6 +903,13 @@
     </div>
     <div id="stampa-errore" class="f-errore" hidden></div>
     <div class="stampa-anteprima-box"><img id="stampa-anteprima" alt="Anteprima dell'etichetta"></div>
+    <div class="f-row">
+      <div class="f-campo">
+        <label for="stampa-copie">Copie</label>
+        <input id="stampa-copie" type="number" min="1" max="50" step="1" value="1" autocomplete="off">
+        <div class="hint">Quante etichette uscire con questa stampa (massimo 50). L'anteprima resta una: le copie contano quando premi Stampa.</div>
+      </div>
+    </div>
     <div class="f-azioni">
       <button class="btn sec" id="stampa-annulla">Annulla</button>
       <button class="btn" id="stampa-conferma">Stampa</button>

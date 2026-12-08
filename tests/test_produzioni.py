@@ -696,3 +696,110 @@ def test_modifica_con_consumo_non_tracciato(conn):
 def test_modifica_lotto_interno_inesistente_respinto(conn):
     with pytest.raises(ErroreProduzione, match="inesistente"):
         modifica_produzione(conn, 999, _prod())
+
+
+def test_deriva_da_appende_il_lotto_rifin96b():
+    """RIFIN 96b, parte statica (gira anche senza fastapi, il modulo API
+    non si importa: si legge il suo sorgente): l'endpoint deve appendere
+    lotto_origine_id e prodotto_id in ogni riga di deriva_da. Il test
+    completo del giro UI è quello sotto, ma richiede fastapi."""
+    percorso = db.BASE / "app" / "api" / "produzioni.py"
+    sorgente = percorso.read_text(encoding="utf-8")
+    assert '"lotto_origine_id": c["lotto_origine_id"]' in sorgente
+    assert '"prodotto_id": c["prodotto_id"]' in sorgente
+
+
+def test_deriva_da_porta_il_lotto_al_form_di_modifica_rifin96b():
+    """RIFIN 96b (bug segnalato: salvando un verbale modificato arrivava
+    il rosso "Lotto in ingresso inesistente"). Il dettaglio API deve
+    mettere lotto_origine_id (e prodotto_id) in ogni riga di deriva_da:
+    senza di loro il form di modifica (RIFIN 76) precompilava le
+    assegnazioni con id undefined e il salvataggio partiva SENZA il
+    lotto. Si prova il giro COMPLETO: dettaglio -> consumi ricostruiti
+    come li costruisce la UI (da deriva_da) -> modifica_produzione."""
+    import importlib.util
+    if importlib.util.find_spec("fastapi") is None:
+        return   # l'endpoint importa fastapi: dove manca, lo copre la logica
+    import os
+    import tempfile
+    from app import db as db_mod
+    from app.api.produzioni import dettaglio_produzione
+
+    percorso = os.path.join(tempfile.mkdtemp(), "rifin96b.db")
+    db_mod.inizializza(percorso)
+    c = db_mod.connessione(percorso)
+    try:
+        c.execute("INSERT INTO fornitori (id, nome) VALUES (1, 'Caseificio')")
+        c.execute("INSERT INTO famiglie (id, nome) VALUES (1, 'Creme')")
+        c.execute("INSERT INTO prodotti (id, nome, famiglia_id, marca, unita_misura) "
+                  "VALUES (1, 'Latte intero', NULL, 'Mucca', 'lt')")
+        c.execute("INSERT INTO prodotti (id, nome, sigla, unita_misura) "
+                  "VALUES (3, 'Crema pasticcera', 'CRP', 'kg')")
+        c.execute("INSERT INTO prodotti (id, nome, unita_misura, non_tracciato) "
+                  "VALUES (5, 'Sale', 'g', 1)")
+        c.execute("INSERT INTO ricette (id, prodotto_id, famiglia_id, resa) "
+                  "VALUES (10, 3, 1, '2 kg')")
+        c.execute("INSERT INTO ricette_righe (ricetta_id, ingrediente_id, quantita) "
+                  "VALUES (10, 1, 2)")
+        c.execute("INSERT INTO lotti_ingresso (id, prodotto_id, fornitore_id, codice_lotto, "
+                  "data_arrivo, data_scadenza, quantita, quantita_residua) "
+                  "VALUES (100, 1, 1, 'LAT-A', '2026-11-10', '2026-11-25', 1.5, 1.5)")
+        c.commit()
+        vecchio = registra_produzione(c, {
+            "prodotto_id": 3, "data_produzione": "2026-11-13",
+            "data_scadenza": "2026-11-16", "qta_prodotta": 1.0,
+            "consumi": [
+                {"origine": "ingresso", "lotto_origine_id": 100,
+                 "quantita_usata": 1.0},
+                {"origine": "non_tracciato", "prodotto_id": 5,
+                 "quantita_usata": 0.02},
+            ],
+        })
+
+        # il dettaglio API apre la propria connessione: si punta il DB del test
+        db_salvato = db_mod.DB_PATH
+        db_mod.DB_PATH = percorso
+        try:
+            dettaglio = dettaglio_produzione(vecchio["id"])
+        finally:
+            db_mod.DB_PATH = db_salvato
+        righe = dettaglio["deriva_da"]
+        assert len(righe) == 2
+        per_lotto = {(r["origine_raw"], r.get("lotto_origine_id")): r for r in righe}
+        # il lotto consumato c'è, col SUO id: prima della 96b la chiave
+        # mancava e la UI risalvava consumi senza lotto
+        lotto = per_lotto[("ingresso", 100)]
+        assert lotto["codice_lotto"] == "LAT-A"
+        sale = [r for r in righe if r["origine_raw"] == "non_tracciato"][0]
+        assert sale["prodotto_id"] == 5      # la UI ne ha bisogno per la riga
+        assert sale.get("lotto_origine_id") is None
+
+        # la UI ricostruisce i consumi SOLO da deriva_da (app.js): senza
+        # lotto_origine_id qui la modifica partiva zoppa e il server
+        # rispondeva "Lotto in ingresso inesistente"
+        consumi = []
+        for r in righe:
+            if r["origine_raw"] == "non_tracciato":
+                consumi.append({"origine": "non_tracciato",
+                                "prodotto_id": r.get("prodotto_id") or r["ingrediente_id"],
+                                "quantita_usata": r["quantita_usata"]})
+            else:
+                consumi.append({"origine": r["origine_raw"],
+                                "lotto_origine_id": r.get("lotto_origine_id"),
+                                "quantita_usata": r["quantita_usata"]})
+        nuovo = modifica_produzione(c, vecchio["id"], {
+            "prodotto_id": 3, "data_produzione": "2026-11-13",
+            "data_scadenza": "2026-11-16", "qta_prodotta": 1.0,
+            "consumi": consumi,
+        })
+        assert nuovo["id"] != vecchio["id"]
+        assert c.execute(
+            "SELECT COUNT(*) FROM consumi WHERE lotto_interno_id = ?",
+            (nuovo["id"],)).fetchone()[0] == 2
+        # il lotto è tornato in giacenza col vecchio verbale annullato e
+        # scaricato di nuovo da quello nuovo: la residua torna com'era
+        assert c.execute(
+            "SELECT quantita_residua FROM lotti_ingresso WHERE id = 100"
+        ).fetchone()["quantita_residua"] == 0.5
+    finally:
+        c.close()

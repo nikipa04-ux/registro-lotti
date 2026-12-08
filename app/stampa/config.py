@@ -64,11 +64,26 @@ def leggi_stampanti(percorso=None):
             "px_per_mm": float(sezione.get("px_per_mm") or 11.25),
             # RIFIN 86: grandezza dei font in mm, separata per parte.
             # Chi non li dichiara ha i default collaudati (62 mm)
-            "font_titolo_mm": float(sezione.get("font_titolo_mm") or 3.1),
+            "font_titolo_mm": float(sezione.get("font_titolo_mm") or 2.8),
             "font_ingredienti_mm": float(sezione.get("font_ingredienti_mm") or 2.0),
             "font_footer_mm": float(sezione.get("font_footer_mm") or 1.9),
+            # RIFIN 88: senso della scritta sul nastro
+            "senso": _senso_config(sezione.get("senso")),
         })
     return stampanti
+
+
+def _senso_config(valore):
+    """'normale', 'ruotata' o 'ruotata-inversa' (RIFIN 92: l'altro verso
+    della ruotata, per i nastri montati al contrario) dal config: i
+    valori sporchi ricadono nel senso collaudato (le righe attraversano
+    il nastro)."""
+    v = str(valore or "").strip().lower()
+    if v in ("ruotata", "ruotato", "90"):
+        return "ruotata"
+    if v in ("ruotata-inversa", "ruotata_inversa", "inversa", "270", "-90"):
+        return "ruotata-inversa"
+    return "normale"
 
 
 # le tre chiavi che il dialogo di stampa può salvare nel config
@@ -80,16 +95,27 @@ def _num(v):
     return format(float(v), "g")
 
 
-def salva_font_stampante(nome, titolo, ingredienti, footer, percorso=None):
+def _valore_toml(v):
+    """Il valore come va nel TOML: i numeri nudi, le stringhe quotate."""
+    if isinstance(v, str):
+        return '"' + v + '"'
+    return _num(v)
+
+
+def salva_font_stampante(nome, titolo, ingredienti, footer, percorso=None,
+                         senso=None):
     """Riscrive SOLO le tre chiavi font della sezione [stampanti.<nome>]
-    (RIFIN 86): il resto del file, commenti compresi, resta com'era, riga
-    per riga. False se la stampante non è dichiarata (o il file manca):
-    l'API lo traduce in 404/500, la UI spiega all'utente."""
+    (RIFIN 86), più il senso della scritta se passato (RIFIN 88): il resto
+    del file, commenti compresi, resta com'era, riga per riga. False se la
+    stampante non è dichiarata (o il file manca): l'API lo traduce in
+    404/500, la UI spiega all'utente."""
     p = Path(percorso) if percorso else PERCORSO_CONFIG
     if not p.exists():
         return False
     valori = {"font_titolo_mm": titolo, "font_ingredienti_mm": ingredienti,
               "font_footer_mm": footer}
+    if senso is not None:      # None = non toccarlo
+        valori["senso"] = _senso_config(senso)
     righe = p.read_text(encoding="utf-8").splitlines()
     fuori, sezione, vista, trovate, inserimento = [], None, False, {}, None
     for riga in righe:
@@ -107,13 +133,14 @@ def salva_font_stampante(nome, titolo, ingredienti, footer, percorso=None):
             chiave = riga.split("=", 1)[0].strip()
             if chiave in valori:
                 trovate[chiave] = True
-                fuori[-1] = chiave + " = " + _num(valori[chiave])
+                fuori[-1] = chiave + " = " + _valore_toml(valori[chiave])
             inserimento = len(fuori)      # dopo l'ultima chiave della sezione
     if not vista:
         return False
-    for chiave in CHIAVI_FONT:
+    for chiave in valori:
         if chiave not in trovate:
-            fuori.insert(inserimento, chiave + " = " + _num(valori[chiave]))
+            fuori.insert(inserimento,
+                         chiave + " = " + _valore_toml(valori[chiave]))
             inserimento += 1
     p.write_text("\n".join(fuori) + "\n", encoding="utf-8")
     return True

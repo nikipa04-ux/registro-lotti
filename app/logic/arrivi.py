@@ -296,3 +296,26 @@ def ripristina_lotto(conn, arrivo_id):
         "residua_pre_azzeramento = NULL WHERE id = ?",
         (residua, arrivo_id),
     )
+
+
+def valida_date_arrivo(dal, al):
+    """RIFIN 97c: la ricerca degli arrivi PER DATA (intervallo sulla data
+    di arrivo, dal/al inclusi). Vuoto = nessun limite. Le date devono
+    essere ISO (aaaa-mm-gg) e il DAL non può venire dopo l'AL: qui nasce
+    l'errore già pronto per l'utente, l'API lo gira in 422."""
+    dal = (dal or "").strip()
+    al = (al or "").strip()
+    for campo, testo in (("dal", dal), ("al", al)):
+        if testo:
+            try:
+                date.fromisoformat(testo)
+            except ValueError:
+                raise ErroreArrivo(
+                    f'Data "{testo}" non valida nel filtro {campo}: '
+                    "usare aaaa-mm-gg"
+                )
+    if dal and al and dal > al:
+        raise ErroreArrivo(
+            "Il dal viene dopo l'al: invertire le due date del filtro"
+        )
+    return dal, al

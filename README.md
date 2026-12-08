@@ -53,7 +53,7 @@ registro-lotti/
 
 ## Avvio (Windows)
 
-Doppio clic su **`avvia.bat`**. Alla prima esecuzione crea l'ambiente virtuale, installa le librerie e avvia il server su http://127.0.0.1:8000 aprendo il browser.
+Doppio clic su **`avvia.bat`**. Alla prima esecuzione crea l'ambiente virtuale, installa le librerie e avvia il server su http://127.0.0.1:8000 aprendo il browser. Le librerie si verificano a OGNI avvio: se mancano o sono vecchie (per esempio brother_ql con l'API pre-0.9, senza `BrotherQLRaster`) `pip` le installa/aggiorna da `requirements.txt` (RIFIN 95).
 
 Avvio manuale equivalente:
 
@@ -77,7 +77,8 @@ bash avvia.sh
 ```
 
 `avvia.sh` è la controparte Linux di `avvia.bat`: crea/riusa l'ambiente
-virtuale `.venv`, installa le librerie al primo giro e avvia il server su
+virtuale `.venv`, installa/aggiorna le librerie quando mancano o sono
+vecchie (stesso controllo di `avvia.bat`, RIFIN 95) e avvia il server su
 http://127.0.0.1:8000 (stessi passi, sintassi bash invece dei `.bat`).
 Avvio manuale equivalente:
 
@@ -145,10 +146,14 @@ La sezione con cui si registra tutto ciò che entra:
 
 - **Filtri a cascata** come nel prototipo: una casella di ricerca (prodotto,
   marca, lotto o fornitore) + select fornitore + select ingrediente +
-  finestra di scadenza (≤3 giorni / ≤7 giorni / scaduti) + contatore
+  finestra di scadenza (≤3 giorni / ≤7 giorni / scaduti) +
+  **filtro per data di arrivo dal/al** (RIFIN 97c: due input data, estremi
+  inclusi, si combinano con tutti gli altri filtri; se il dal viene dopo
+  l'al il server risponde 422 con un messaggio chiaro) + contatore
   "N di M arrivi"
 - **⬇ Excel** (RIFIN 61): esporta la tabella CON i filtri attivi
-  (vedi "Esportazione Excel")
+  (vedi "Esportazione Excel"; anche l'intervallo di date RIFIN 97c vale
+  per l'Excel)
 - **Tabella** come la demo: prodotto, marca in badge (del lotto, con default
   dall'anagrafica), lotto, fornitore, arrivo, scadenza colorata, quantità,
   prezzo unitario e totale (CALCOLATI dal server; l'IVA è solo informativa)
@@ -238,9 +243,16 @@ registrazioni vere (`app/logic/magazzino.py`).
 - **Chip di filtro** per conservazione (con conteggio dei lotti,
   anche "Da sistemare" per chi non ce l'ha): valgono per ENTRAMBE
   le card
-- **Clic su una riga → pannello "Lotti in giacenza"**: si apre in
-  LATERALE (come la scheda anagrafica) sui monitor larghi, sotto le
-  card altrimenti, e mostra i lotti che compongono quella giacenza:
+- **Cerca prodotto, marca o lotto (RIFIN 97)**: la casella di ricerca in
+  cima filtra le TRE card insieme ai chip di conservazione, sui dati
+  già in casa (nessun rifetch mentre scrivi)
+- **Slot compatti che scrollano dentro (RIFIN 97)**: le tre card del
+  magazzino non allungano più la pagina: ognuna è alta al massimo
+  ~420px e scorre DENTRO, con l'intestazione della tabella sempre
+  ferma in cima allo slot
+- **Clic su una riga → scheda "Lotti in giacenza"** (RIFIN 97: apre
+  SEMPRE sotto le card, niente più pannello laterale schiacciato):
+  mostra i lotti che compongono quella giacenza:
   raggruppati per marca (quella cliccata in cima), in ordine FEFO,
   con fornitore, data di ARRIVO, residuo su arrivato, badge scadenza
   e costo d'acquisto (€/u.m. + IVA). Sulla riga figlia il clic porta
@@ -253,9 +265,13 @@ registrazioni vere (`app/logic/magazzino.py`).
   **produzioni** (la residua è finita nei verbali: "esaurito il" = data
   del verbale più recente) o **0 azzerato** (chiuso a mano). L'unico
   caso in cui nel magazzino si SCRIVE: il bottone **"0 Azzera residua"**
-  nella scheda del lotto (pannello del Magazzino) porta la residua a 0
-  senza cancellare nulla: è per i consumi fuori produzione, il caso
-  classico è il latte usato anche al bar per i cappuccini. Un lotto
+  porta la residua a 0 senza cancellare nulla: è per i consumi fuori
+  produzione, il caso classico è il latte usato anche al bar per i
+  cappuccini. Da RIFIN 97b sta DIRETTAMENTE sulla riga di ogni lotto nel
+  pannello "Lotti in giacenza" (un clic, oltre che nella scheda del
+  lotto), e sulle righe azzerate di "Esauriti" c'è il bottone **"↩"** che
+  ripristina la residua FOTOGRAFATA prima dell'azzeramento (i lotti
+  chiusi dalle produzioni non si ripristinano: si corregge il verbale). Un lotto
   azzerato esce dalle giacenze e dalle scadenze, ma resta qui con la
   sua data di chiusura. L'azzeramento nasce con una FOTO della residua
   com'era prima: se era uno sbaglio, il bottone **"↩ Ripristina residua"**
@@ -681,9 +697,10 @@ marche di stampanti a nastro: **Brother QL-700** (nastro DK-22205,
 stampa di Windows con i driver DYMO; su Linux PDF via `lp -d <coda>`).
 
 - **Configura le stampanti**: copia `config/stampanti.example.toml` come
-  `config/stampanti.toml` e sistema i nomi reali (canale Brother, coda
-  Dymo, larghezza nastro in mm). Senza il file l'app parte uguale, il
-  dialogo dice che non c'è nessuna stampante
+  `config/stampanti.toml` e sistema i nomi reali (coda Dymo, larghezza
+  nastro in mm; la Brother di solito NON va toccata: il canale `auto`
+  la trova da solo su Windows e Linux). Senza il file l'app parte
+  uguale, il dialogo dice che non c'è nessuna stampante
 - **Anteprima senza stampante fisica**: il PNG nasce dal server con la
   larghezza del nastro della stampante scelta (chip): basta Pillow,
   nessuna stampante collegata per vederla
@@ -698,7 +715,56 @@ stampa di Windows con i driver DYMO; su Linux PDF via `lp -d <coda>`).
   predefiniti" li scrive in `config/stampanti.toml` (solo le tre chiavi,
   commenti e altre sezioni restano com'erano) e restano anche dopo il
   riavvio. Chi non li dichiara nel config stampa coi default collaudati
-  (3.1 / 2.0 / 1.9 mm)
+  (2.8 / 2.0 / 1.9 mm)
+- **Testo editabile (RIFIN 90)**: il dialogo di stampa non riguarda solo
+  nastro e font: il testo dell'etichetta si EDITA. I campi si
+  precompilano dal verbale (prodotto, denominazioni legali già fuse,
+  allergeni ereditati, lotto, date) ma si possono correggere al volo:
+  un ingrediente per riga, allergeni separati da virgola, e l'anteprima
+  segue ogni modifica. Quello che vedi è quello che stampa
+- **Senso della scritta (RIFIN 88/89)**: "Normale" = le righe attraversano
+  il nastro (come è sempre stato); "Ruotata" = la scritta gira di 90°, le
+  righe corrono LUNGO la striscia e si impilano nella larghezza del
+  nastro (come il dorso di un libro). Con lunghezza automatica il testo
+  va a capo DA SOLO (RIFIN 89): le righe partono larghe come il nastro e
+  si allargano finché la pila non sta nella larghezza, l'utente non
+  calcola niente. Il verso lo decide il template, non il programma di
+  stampa: l'anteprima è identica alla stampa. Anche il senso si salva
+  nei predefiniti (`senso = "normale" | "ruotata" | "ruotata-inversa"`
+  nel config). **Ruotata inversa (RIFIN 92)**: la stessa etichetta ruotata
+  di 90° ma nell'altro verso, per quando il nastro esce montato al
+  contrario e la scritta arriverebbe capovolta: se con "ruotata" la
+  leggi dal basso verso l'alto, con "ruotata inversa" la leggi dall'alto
+  verso il basso (e viceversa)
+- **Lunghezza automatica = lunghezza del testo (RIFIN 93)**: col campo
+  lunghezza vuoto l'etichetta esce lunga QUANTO BASTA il testo, senza
+  nastro bianco dietro. Nel senso normale si taglia già a fine testo;
+  nel senso ruotato il budget di a-capo cresce a scatti del 30% e i
+  separatori riempiono tutta la larghezza, quindi ora la striscia si
+  accorcia sulla riga di TESTO più lunga (misurata senza separatori) e
+  la pila delle righe viene ricontrollata a ogni accorciamento: mai
+  etichette tagliate, mai nastro sprecato
+- **Numero di copie (RIFIN 94)**: il campo "Copie" nel dialogo dice
+  quante etichette uscire con una stampa (da 1 a 50). L'anteprima resta
+  una: le copie contano quando si preme Stampa e viaggiano nell'URL
+  (`?copie=N`). La Brother le manda come N etichette dello STESSO
+  lavoro: la lama della QL-700 taglia a ogni etichetta (il protocollo
+  raster attiva il taglio per ciascuna, `add_cut_every(1)`), quindi il
+  rullo esce già tagliato in N strisce. La Dymo su Windows fa N pagine
+  dello stesso documento e su Linux le dice a CUPS (`lp -n N`). Un
+  numero assurdo non stampa mai 0 etichette: 0 o negativi diventano 1,
+  oltre 50 l'API rifiuta col messaggio giusto
+- **brother_ql 0.9.x e canali veri (RIFIN 95)**: l'adapter usa l'API
+  di PyPI (`BrotherQLRaster` + `convert(qlr, ...)`). Un canale
+  inventato viene rifiutato subito con la lista dei backend validi,
+  prima di toccare la stampante
+- **Canale "auto", Windows e Linux uguali (RIFIN 96)**: la Brother si
+  SCOPRE da sola a ogni stampa (`brother_ql.helpers.discover`): su
+  Windows via libusb/pyusb, su Linux prima il modulo usblp
+  (`/dev/usb/lp0`) e se manca libusb. Passare il disco da Windows a
+  Linux non richiede più di riscrivere `stampanti.toml`; chi vuole
+  può ancora fissare il canale esplicito (`usb://0x04f9:0x209b`,
+  `/dev/usb/lp0`, `tcp://indirizzo`)
 - **L'etichetta è quella del verbale**: ingredienti già fusi in ordine di
   quantità (senza quantità, Reg. UE 1169/2011), allergeni ereditati in
   MAIUSCOLO, footer con LOTTO, date PROD./SCAD. e conservazione

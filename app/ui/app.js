@@ -189,9 +189,17 @@ async function caricaArrivi() {
       fornitore_id: $("fil-fornitore").value,
       prodotto_id: $("fil-ingrediente").value,
       finestra: $("fil-scadenza").value,
+      dal: $("fil-dal").value,     // RIFIN 97c: intervallo sulla data di arrivo
+      al: $("fil-al").value,
     });
     const risposta = await fetch("/api/arrivi?" + p);
-    if (!risposta.ok) throw new Error("HTTP " + risposta.status);
+    if (!risposta.ok) {
+      // RIFIN 97c: il filtro data può essere respinto (dal dopo l'al):
+      // il server dice il perché, lo si mostra com'è
+      const corpo = await risposta.json().catch(() => ({}));
+      throw new Error(typeof corpo.detail === "string"
+        ? corpo.detail : "HTTP " + risposta.status);
+    }
     renderArrivi(await risposta.json());
   } catch (e) {
     $("tabella-arrivi").innerHTML = '<div class="loading">Il server non risponde' + motivoErrore(e) + '</div>';
@@ -203,7 +211,9 @@ $("cerca-arrivi").addEventListener("input", () => {
   clearTimeout(timerRicerca);
   timerRicerca = setTimeout(caricaArrivi, 250);
 });
-["fil-fornitore", "fil-ingrediente", "fil-scadenza"].forEach(id =>
+["fil-fornitore", "fil-ingrediente", "fil-scadenza",
+ // RIFIN 97c: anche le due date dell'intervallo rilanciano la ricerca
+ "fil-dal", "fil-al"].forEach(id =>
   $(id).addEventListener("change", caricaArrivi));
 
 /* -------- Dettaglio lotto in ingresso (tracciabilità) -------- */
@@ -781,7 +791,20 @@ $("cerca-scad-pro").addEventListener("input", () => renderSezScadenze());
    conservazione filtrano le due card insieme (specifica del prototipo). */
 
 let MAG_FILTRO = "";    // "" = tutte le conservazioni
+let MAG_TESTO = "";     // RIFIN 97: ricerca libera (prodotto, marca, lotto)
 let MAG_DATI = null;    // ultima risposta, per rifiltrare senza rifetch
+
+/* RIFIN 97: la casella di ricerca filtra le TRE card insieme ai chip di
+   conservazione, sui dati già in casa (nessun rifetch mentre scrivi) */
+function magCoincide(...campi) {
+  if (!MAG_TESTO) return true;
+  return campi.some(c => c && String(c).toLowerCase().includes(MAG_TESTO));
+}
+
+$("cerca-magazzino").addEventListener("input", () => {
+  MAG_TESTO = $("cerca-magazzino").value.trim().toLowerCase();
+  if (MAG_DATI) renderMagazzino(MAG_DATI);   // rifiltro locale
+});
 
 async function avviaMagazzino() {
   caricaMagazzino();
@@ -842,7 +865,8 @@ $("mag-chips").addEventListener("click", e => {
 function renderDaOrdinare(dati) {
   const ordine = { rosso: 0, ambra: 1 };
   const righe = dati.stat
-    .filter(s => s.da_ordinare && (MAG_FILTRO === "" || consOf(s) === MAG_FILTRO))
+    .filter(s => s.da_ordinare && (MAG_FILTRO === "" || consOf(s) === MAG_FILTRO)
+                && magCoincide(s.nome))
     .sort((a, b) => (ordine[a.livello] - ordine[b.livello]) || (a.copertura - b.copertura));
   if (!righe.length) {
     $("mag-da-ordinare").innerHTML =
@@ -876,7 +900,9 @@ function badgeCopertura(s) {
    dalle produzioni o azzerati a mano (es. il latte del bar): il lotto NON
    si cancella, si legge qui per la tracciabilità. */
 function renderEsauriti(dati) {
-  const righe = (dati.esauriti || []).filter(r => MAG_FILTRO === "" || consOf(r) === MAG_FILTRO);
+  const righe = (dati.esauriti || []).filter(r =>
+    (MAG_FILTRO === "" || consOf(r) === MAG_FILTRO)
+    && magCoincide(r.prodotto, r.marca, r.codice_lotto));
   if (!righe.length) {
     $("mag-esauriti").innerHTML =
       '<table><tr><td class="empty">Nessun lotto esaurito.</td></tr></table>';
@@ -894,7 +920,11 @@ function renderEsauriti(dati) {
       "<td class='num'>" + fmt(r.quantita) + "</td>" +
       "<td>" + esc(r.esaurito_il || "—") + "</td>" +
       "<td>" + (r.come === "azzerato"
-        ? '<span class="badge b-red" title="azzerato a mano: consumo fuori produzione">0 azzerato</span>'
+        ? '<span class="badge b-red" title="azzerato a mano: consumo fuori produzione">0 azzerato</span>' +
+          // RIFIN 97b: ripristino a UN CLIC dalla riga (prima solo nella
+          // scheda del lotto); i lotti chiusi dalle produzioni non si toccano
+          ' <button class="btn sec mini" data-ripristina="' + r.id +
+          '" title="Ripristina la residua com\'era prima dell\'azzeramento">↩</button>'
         : '<span class="badge b-gray" title="chiuso dai consumi delle produzioni">⚙ produzioni</span>') +
       "</td></tr>"
     ).join("") + "</table>";
@@ -909,11 +939,15 @@ function renderGiacenze(dati) {
     if (g) g.marche.push(r);
     else gruppi.push({ s: stat[r.prodotto_id] || r, marche: [r] });
   });
-  const visibili = gruppi.filter(g => MAG_FILTRO === "" || consOf(g.s) === MAG_FILTRO);
+  const visibili = gruppi.filter(g =>
+    (MAG_FILTRO === "" || consOf(g.s) === MAG_FILTRO)
+    && magCoincide(g.s.nome, ...g.marche.map(m => m.marca)));
   if (!visibili.length) {
     $("tabella-magazzino").innerHTML =
       '<table><tr><td class="empty">Nessuna giacenza' +
-      (MAG_FILTRO ? " in " + esc(MAG_FILTRO) : "") + ".</td></tr></table>";
+      (MAG_FILTRO ? " in " + esc(MAG_FILTRO) : "") +
+      (MAG_TESTO ? ' per «' + esc(MAG_TESTO) + "»" : "") +
+      ".</td></tr></table>";
     return;
   }
   $("tabella-magazzino").innerHTML =
@@ -925,7 +959,7 @@ function renderGiacenze(dati) {
 
 function rigaMagazzino(g) {
   const s = g.s, multi = g.marche.length > 1;
-  // click su una riga → pannello laterale "Lotti in giacenza";
+  // click su una riga → scheda "Lotti in giacenza" (SOTTO le card, RIFIN 97);
   // sulla figlia si porta anche la MARCA, che nel pannello va in cima
   const padri =
     "<tr class='riga-mag-box' data-lotti data-prod='" + s.prodotto_id + "'>" +
@@ -956,7 +990,7 @@ function marcaBadge(marca) {
     ? '<span class="badge b-gray">🏷 ' + esc(marca) + "</span>" : "—";
 }
 
-/* --- Pannello laterale "Lotti in giacenza" (RIFIN 36) --- */
+/* --- Scheda "Lotti in giacenza" (RIFIN 36; da RIFIN 97 apre SOTTO le card) --- */
 
 ["tabella-magazzino", "mag-da-ordinare"].forEach(id =>
   $(id).addEventListener("click", e => {
@@ -970,9 +1004,9 @@ async function apriLottiMagazzino(prodotto_id, marca) {
   $("dettaglio-magazzino").hidden = false;
   $("titolo-dettaglio-mag").textContent = "Lotti in giacenza";
   $("dettaglio-magazzino-testo").innerHTML = '<div class="loading">carico i dati…</div>';
-  // pannello laterale destro (schermi larghi): niente scroll da nessuna parte
-  if (getComputedStyle($("dettaglio-magazzino")).position !== "fixed")
-    $("dettaglio-magazzino").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  // RIFIN 97: la scheda apre SOTTO le card (niente più pannello laterale
+  // schiacciato): si porta in vista e scrolla dentro il suo slot
+  $("dettaglio-magazzino").scrollIntoView({ behavior: "smooth", block: "nearest" });
   try {
     const r = await fetch("/api/magazzino/lotti/" + prodotto_id);
     const dati = await r.json();
@@ -1004,6 +1038,8 @@ function renderLottiGiacenza(prodotto_id, lotti, marca) {
     " · " + gruppi.length + " march" + (gruppi.length === 1 ? "a" : "e") + "</div>";
   gruppi.forEach(g => {
     const residua = g.lotti.reduce((t, l) => t + l.quantita_residua, 0);
+    // RIFIN 97b: le righe in vista, per l'azzeramento AL VOLO dalla riga
+    g.lotti.forEach(l => { MAG_LOTTI_RIGA[l.id] = { ...l, um }; });
     html += "<h2 style='margin-top:14px'>" + marcaBadge(g.marca) +
       ' <span class="muted">' + fmt(residua) + "\u00A0" + esc(um) + " · " +
       g.lotti.length + " lott" + (g.lotti.length === 1 ? "o" : "i") + "</span></h2>" +
@@ -1011,7 +1047,11 @@ function renderLottiGiacenza(prodotto_id, lotti, marca) {
       "<th class='num'>Rimasto</th><th class='td-scad'>Scadenza</th><th class='num'>Costo</th></tr>" +
       g.lotti.map(l =>
         "<tr data-lotto='" + l.id + "'>" +
-        "<td class='mono'>" + esc(l.codice_lotto) + "</td>" +
+        "<td class='mono'>" + esc(l.codice_lotto) +
+        // RIFIN 97b: azzeramento a UN CLIC dalla riga (prima bisognava aprire
+        // la scheda del lotto); il clic sul bottone NON apre la scheda
+        " <button class='btn sec mini rosso' data-azzera='" + l.id +
+        "' title='Porta la residua a 0: finito fuori produzione (es. il latte del bar). Ripristinabile'>0</button></td>" +
         "<td>" + esc(l.fornitore) + "</td>" +
         "<td>" + esc(l.data_arrivo) + "</td>" +
         "<td class='num'>" + fmt(l.quantita_residua) + "\u00A0" + esc(um) +
@@ -1035,13 +1075,69 @@ $("dettaglio-magazzino-testo").addEventListener("click", e => {
   if (tr && !e.target.closest("button")) apriSchedaLottoMagazzino(Number(tr.dataset.lotto));
 });
 
+// RIFIN 97b: azzeramento DIRETTO dalla riga del lotto, senza aprire la
+// scheda. Conferma con la residua che va a 0; il lotto NON si cancella:
+// finisce in "Esauriti" con la foto della residua (ripristinabile)
+$("dettaglio-magazzino-testo").addEventListener("click", async e => {
+  const b = e.target.closest("button[data-azzera]");
+  if (!b) return;
+  const l = MAG_LOTTI_RIGA[Number(b.dataset.azzera)];
+  if (!l) return;
+  if (!confirm("Azzerare il lotto " + l.codice_lotto + "? La residua (" +
+    fmt(l.quantita_residua) + " " + (l.um || "") + ") va a 0. Il lotto NON si cancella: " +
+    "resta in \"Esauriti\" e si può ripristinare.")) return;
+  try {
+    const r = await fetch("/api/arrivi/" + l.id + "/azzera", { method: "POST" });
+    if (!r.ok) {
+      const corpo = await r.json().catch(() => ({}));
+      throw new Error(typeof corpo.detail === "string" ? corpo.detail : "Azzeramento rifiutato.");
+    }
+    aggiornaDopoAzzeramento();
+  } catch (err) { alert(err.message); }
+});
+
 // righe della card Esauriti → stessa scheda di tracciabilità del lotto
 $("mag-esauriti").addEventListener("click", e => {
   const tr = e.target.closest("tr[data-lotto]");
   if (tr && !e.target.closest("button")) apriSchedaLottoMagazzino(Number(tr.dataset.lotto), true);
 });
 
+// RIFIN 97b: ripristino DIRETTO dalla riga di "Esauriti" (solo lotti
+// AZZERATI a mano): si legge prima la scheda, così la conferma dice QUANTO
+// torna (la foto pre-azzeramento, o la quantità d'arrivo se più vecchia)
+$("mag-esauriti").addEventListener("click", async e => {
+  const b = e.target.closest("button[data-ripristina]");
+  if (!b) return;
+  const id = Number(b.dataset.ripristina);
+  try {
+    const r = await fetch("/api/arrivi/" + id);
+    if (!r.ok) throw new Error("Lotto non raggiungibile.");
+    const l = (await r.json()).lotto;
+    const residua = l.residua_pre_azzeramento != null
+      ? l.residua_pre_azzeramento : l.quantita;
+    if (!confirm("Ripristinare il lotto " + l.codice_lotto + "? La residua torna a " +
+      fmt(residua) + " " + (l.um || "") + ": il lotto esce da \"Esauriti\" e rientra in giacenza.")) return;
+    const rr = await fetch("/api/arrivi/" + id + "/ripristina", { method: "POST" });
+    if (!rr.ok) {
+      const corpo = await rr.json().catch(() => ({}));
+      throw new Error(typeof corpo.detail === "string" ? corpo.detail : "Ripristino rifiutato.");
+    }
+    aggiornaDopoAzzeramento();
+  } catch (err) { alert(err.message); }
+});
+
 let MAG_PANNELLO_LOTTI = null;   // {prodotto_id, marca}: dove era aperta la lista
+let MAG_LOTTI_RIGA = {};         // RIFIN 97b: righe lotti in vista, per azzerare al volo
+
+// RIFIN 97b: dopo azzera/ripristino le giacenze (e le scadenze, e la
+// dashboard) sono cambiate: pannello chiuso e sezione ricaricata
+function aggiornaDopoAzzeramento() {
+  $("dettaglio-magazzino").hidden = true;
+  sezioniCaricate.magazzino = false;
+  sezioniCaricate.scadenze = false;   // un lotto a 0 non è più "in scadenza"
+  sezioniCaricate.dashboard = false;
+  avviaMagazzino();
+}
 
 async function apriSchedaLottoMagazzino(id, daEsauriti = false) {
   // aperta dagli ESAURITI non c'è lista a cui tornare: ◀ chiude
@@ -1049,8 +1145,8 @@ async function apriSchedaLottoMagazzino(id, daEsauriti = false) {
   // RIFIN 40: dalla card Esauriti il pannello non è mai stato svelato:
   // senza questi comandi il click "non faceva comparire nulla"
   $("dettaglio-magazzino").hidden = false;
-  if (getComputedStyle($("dettaglio-magazzino")).position !== "fixed")
-    $("dettaglio-magazzino").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  // RIFIN 97: la scheda apre SOTTO le card, come la lista dei lotti
+  $("dettaglio-magazzino").scrollIntoView({ behavior: "smooth", block: "nearest" });
   $("titolo-dettaglio-mag").textContent = "Scheda lotto";
   $("dettaglio-magazzino-testo").innerHTML = '<div class="loading">carico i dati…</div>';
   try {
@@ -2432,36 +2528,58 @@ $("np-salva").addEventListener("click", salvaProduzione);
    stampante e si spediscono i dati GIÀ calcolati del verbale, così
    l'etichetta stampata è la stessa del PDF. La LUNGHEZZA del nastro
    (RIFIN 85) si chiede qui: vuoto = automatica, i millimetri = fissa. */
-let STAMPA_CORPO = null;      // l'etichetta del verbale aperto
+let STAMPA_APERTA = false;    // il dialogo di stampa è aperto (campi vivi)
 let STAMPA_SELEZIONE = "";    // la stampante scelta
 let STAMPA_URL_IMG = null;    // object URL dell'anteprima corrente
 let STAMPA_LISTA = [];        // le stampanti col loro config (font compresi)
 
 function chiudiDialogoStampa() {
   $("overlay-stampa").hidden = true;
+  STAMPA_APERTA = false;
   if (STAMPA_URL_IMG) { URL.revokeObjectURL(STAMPA_URL_IMG); STAMPA_URL_IMG = null; }
 }
 
 function apriDialogoStampa(dati, l) {
-  // cabla il verbale sui campi neutri della stampa: denominazioni
-  // legali già fuse, allergeni ereditati, il lotto del server
+  // RIFIN 90: il testo del verbale PRECOMPILA i campi del dialogo, ma
+  // adesso si può EDITARE tutto: l'anteprima segue le correzioni al
+  // volo (denominazioni legali già fuse, allergeni ereditati, lotto
+  // del server: da qui in poi decidesi chi stampa)
   const etich = dati.etichetta || {};
-  STAMPA_CORPO = {
-    nome_prodotto: l.prodotto,
-    ingredienti: (etich.righe || []).map(r => r.denominazione),
-    allergeni: etich.allergeni || [],
-    codice_lotto: l.codice_lotto,
-    data_produzione: l.data_produzione,
-    data_scadenza: l.data_scadenza,
-  };
+  $("stampa-nome").value = l.prodotto || "";
+  $("stampa-ingredienti").value =
+    (etich.righe || []).map(r => r.denominazione).join("\n");
+  $("stampa-allergeni").value = (etich.allergeni || []).join(", ");
+  $("stampa-lotto").value = l.codice_lotto || "";
+  $("stampa-data-prod").value = l.data_produzione || "";
+  $("stampa-data-scad").value = l.data_scadenza || "";
+  $("stampa-conservazione").value = "";
+  STAMPA_APERTA = true;
   STAMPA_SELEZIONE = "";
   STAMPA_LISTA = [];
   $("stampa-lunghezza").value = "";   // RIFIN 85: parte automatica
+  $("stampa-copie").value = 1;       // RIFIN 94: una copia, poi decide lui
   $("stampa-font-esito").textContent = "";
   $("stampa-anteprima").removeAttribute("src");
   $("stampa-errore").hidden = true;
   $("overlay-stampa").hidden = false;
   caricaStampantiDialogo();
+}
+
+function leggiTestoStampa() {
+  // RIFIN 90: il corpo della stampa nasce dai CAMPI del dialogo:
+  // quello che vedi nell'anteprima è quello che parte, parola per
+  // parola (ingredienti uno per riga, allergeni separati da virgola)
+  return {
+    nome_prodotto: $("stampa-nome").value.trim(),
+    ingredienti: $("stampa-ingredienti").value.split("\n")
+      .map(r => r.trim()).filter(Boolean),
+    allergeni: $("stampa-allergeni").value.split(",")
+      .map(a => a.trim()).filter(Boolean),
+    codice_lotto: $("stampa-lotto").value.trim(),
+    data_produzione: $("stampa-data-prod").value || null,
+    data_scadenza: $("stampa-data-scad").value || null,
+    conservazione: $("stampa-conservazione").value.trim() || null,
+  };
 }
 
 function leggiLunghezzaStampa() {
@@ -2474,6 +2592,13 @@ function leggiLunghezzaStampa() {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
+function leggiCopieStampa() {
+  // RIFIN 94: quante etichette uscire; assurdo o vuoto = 1 (i limiti
+  // veri li decide il server, col messaggio giusto)
+  const n = parseInt($("stampa-copie").value, 10);
+  return Number.isFinite(n) && n >= 1 ? n : 1;
+}
+
 function applicaFontDellaStampa(cfg) {
   // RIFIN 86: i campi font partono dai PREDEFINITI della stampante
   // scelta (config stampanti.toml): cambiando chip si ricaricano
@@ -2481,6 +2606,7 @@ function applicaFontDellaStampa(cfg) {
   $("stampa-font-titolo").value = cfg.font_titolo_mm;
   $("stampa-font-ingredienti").value = cfg.font_ingredienti_mm;
   $("stampa-font-footer").value = cfg.font_footer_mm;
+  $("stampa-senso").value = cfg.senso || "normale";   // RIFIN 88
   $("stampa-font-esito").textContent = "";
 }
 
@@ -2501,8 +2627,10 @@ function leggiFontStampa() {
 }
 
 function corpoStampaCorrente() {
-  return Object.assign({}, STAMPA_CORPO,
-    { altezza_mm: leggiLunghezzaStampa() }, leggiFontStampa());
+  // RIFIN 90: il testo editabile + lunghezza, font e senso scelti
+  return Object.assign({}, leggiTestoStampa(),
+    { altezza_mm: leggiLunghezzaStampa() }, leggiFontStampa(),
+    { senso: $("stampa-senso").value });   // RIFIN 88: il verso della scritta
 }
 
 async function salvaFontPredefiniti() {
@@ -2522,7 +2650,9 @@ async function salvaFontPredefiniti() {
       encodeURIComponent(STAMPA_SELEZIONE) + "/font", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(font),
+        // il senso viaggia coi predefiniti (RIFIN 88)
+        body: JSON.stringify(Object.assign({}, font,
+          { senso: $("stampa-senso").value })),
       });
     if (!r.ok) {
       const d = await r.json().catch(() => null);
@@ -2572,7 +2702,7 @@ function aggiornaChipsStampa() {
 }
 
 async function aggiornaAnteprimaStampa() {
-  if (!STAMPA_SELEZIONE || !STAMPA_CORPO) return;
+  if (!STAMPA_SELEZIONE || !STAMPA_APERTA) return;
   const img = $("stampa-anteprima");
   $("stampa-errore").hidden = true;
   try {
@@ -2603,12 +2733,13 @@ function mostraErroreStampa(testo) {
 }
 
 async function confermaStampaEtichetta() {
-  if (!STAMPA_SELEZIONE || !STAMPA_CORPO) return;
+  if (!STAMPA_SELEZIONE || !STAMPA_APERTA) return;
   const btn = $("stampa-conferma");
   btn.disabled = true;
+  const copie = leggiCopieStampa();   // RIFIN 94: viaggia nell'URL
   try {
     const r = await fetch("/api/stampa?stampante=" +
-      encodeURIComponent(STAMPA_SELEZIONE), {
+      encodeURIComponent(STAMPA_SELEZIONE) + "&copie=" + encodeURIComponent(copie), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(corpoStampaCorrente()),
@@ -2618,7 +2749,8 @@ async function confermaStampaEtichetta() {
       throw new Error((d && d.detail) || ("stampa non riuscita (" + r.status + ")"));
     }
     chiudiDialogoStampa();
-    flashProduzioni("Etichetta inviata a \"" + STAMPA_SELEZIONE + "\".");
+    flashProduzioni("Etichetta inviata a \"" + STAMPA_SELEZIONE + "\"" +
+      (copie > 1 ? " · " + copie + " copie" : "") + ".");
   } catch (e) {
     mostraErroreStampa(e.message);
   } finally {
@@ -2642,13 +2774,19 @@ $("stampa-lunghezza").addEventListener("input", () => {
     setTimeout(aggiornaAnteprimaStampa, 450);
 });
 // RIFIN 86: stessa cosa per i tre font, uno per parte
-["stampa-font-titolo", "stampa-font-ingredienti",
- "stampa-font-footer"].forEach(id => {
+// RIFIN 90: e anche per il TESTO editabile: cambi una parola e
+// l'anteprima la ridisegna
+["stampa-font-titolo", "stampa-font-ingredienti", "stampa-font-footer",
+ "stampa-nome", "stampa-ingredienti", "stampa-allergeni", "stampa-lotto",
+ "stampa-data-prod", "stampa-data-scad",
+ "stampa-conservazione"].forEach(id => {
   $(id).addEventListener("input", () => {
     clearTimeout($(id)._timer);
     $(id)._timer = setTimeout(aggiornaAnteprimaStampa, 450);
   });
 });
+// RIFIN 88: il senso girato rilancia l'anteprima subito
+$("stampa-senso").addEventListener("change", aggiornaAnteprimaStampa);
 $("stampa-font-salva").addEventListener("click", salvaFontPredefiniti);
 $("stampa-annulla").addEventListener("click", chiudiDialogoStampa);
 $("stampa-conferma").addEventListener("click", confermaStampaEtichetta);
@@ -2746,6 +2884,40 @@ function renderRicette(righe) {
     tr.addEventListener("click", () => apriDettaglioRicetta(Number(tr.dataset.id))));
 }
 
+/* RIFIN 96c: le dosi del dettaglio ricetta si mostrano COME LE HAI
+   SCRITTE in ricetta (dose_qta + dose_um, RIFIN 51: '500 g' su un
+   ingrediente canonico in lt resta '500 g'), non nell'u.m. dell'ANAGRAFICA
+   (l'acqua scritta in kg tornava fuori in lt). Il piccolo toggle
+   g/kg riconduce tutte le righe di PESO all'unità scelta (i liquidi via
+   densità, come in produzione); pz e u.m. libere non convertibili restano
+   come scritte. La scelta vale per tutta la sessione di lavoro. */
+let RICETTA_UM_VISUAL = "scritta";   // "scritta" | "g" | "kg"
+let DETTAGLIO_RICETTA_DATI = null;
+
+function doseRigaRicetta(r) {
+  if (RICETTA_UM_VISUAL === "g" || RICETTA_UM_VISUAL === "kg") {
+    const f = fattoreRiga(r.um, RICETTA_UM_VISUAL, r.densita);
+    if (f != null) return fmt(r.quantita * f) + " " + RICETTA_UM_VISUAL;
+  }
+  return fmt(r.dose_qta) + " " + esc(r.dose_um || "");
+}
+
+function renderDosiRicetta(righe) {
+  return righe.map(r =>
+    "<div class='det-riga'><span>" + esc(r.nome) +
+    (r.famiglia_ingrediente ? ' <span class="badge b-gray">' + esc(r.famiglia_ingrediente) + "</span>" : "") +
+    (r.facoltativa ? ' <span class="badge b-amber">semilavorato</span>' : "") +
+    "</span><b>" + doseRigaRicetta(r) + "</b></div>").join("");
+}
+
+function aggiornaToggleUmRicetta() {
+  for (const [modalita, id] of [["scritta", "ric-um-scritta"],
+                                ["g", "ric-um-g"], ["kg", "ric-um-kg"]]) {
+    const b = $(id);
+    if (b) b.classList.toggle("active", RICETTA_UM_VISUAL === modalita);
+  }
+}
+
 async function apriDettaglioRicetta(prodotto_id) {
   $("dettaglio-ricetta").hidden = false;
   $("dettaglio-ricetta-testo").innerHTML = '<div class="loading">carico i dati…</div>';
@@ -2755,11 +2927,8 @@ async function apriDettaglioRicetta(prodotto_id) {
     if (!risposta.ok) throw new Error("HTTP " + risposta.status + " dal server.");
     const dati = await risposta.json();
     if (dati.errore) throw new Error(dati.errore);
-    const righe = dati.righe.map(r =>
-      "<div class='det-riga'><span>" + esc(r.nome) +
-      (r.famiglia_ingrediente ? ' <span class="badge b-gray">' + esc(r.famiglia_ingrediente) + "</span>" : "") +
-      (r.facoltativa ? ' <span class="badge b-amber">semilavorato</span>' : "") +
-      "</span><b>" + fmt(r.quantita) + " " + esc(r.um || "") + "</b></div>").join("");
+    DETTAGLIO_RICETTA_DATI = dati;   // per il toggle g/kg senza rifetch
+    const righe = renderDosiRicetta(dati.righe);
     $("dettaglio-ricetta-testo").innerHTML =
       "<div class='det-riga'><span>Prodotto</span><b>" + esc(dati.prodotto.nome) +
       (dati.famiglia ? ' <span class="badge b-gray">' + esc(dati.famiglia) + "</span>" : "") + "</b></div>" +
@@ -2779,7 +2948,13 @@ async function apriDettaglioRicetta(prodotto_id) {
             : "") +
           "</div>"
         : "") +
-      "<h2 style='margin-top:14px'>Ingredienti (dose completa)</h2>" + righe +
+      "<h2 style='margin-top:14px'>Ingredienti (dose completa)" +
+      "<span class='um-toggle'>" +
+      "<button type='button' class='btn sec mini' id='ric-um-scritta'>come scritte</button>" +
+      "<button type='button' class='btn sec mini' id='ric-um-g'>g</button>" +
+      "<button type='button' class='btn sec mini' id='ric-um-kg'>kg</button>" +
+      "</span></h2>" +
+      "<div id='ric-righe'>" + righe + "</div>" +
       (dati.procedimento
         ? "<h2 style='margin-top:14px'>Procedimento</h2><p style='white-space:pre-line'>" + esc(dati.procedimento) + "</p>"
         : "") +
@@ -2787,6 +2962,16 @@ async function apriDettaglioRicetta(prodotto_id) {
       '<button class="btn sec" id="ric-modifica">✏️ Modifica</button>' +
       '<button class="btn sec" id="ric-copia">📄 Copia come nuova</button>' +
       '<button class="btn sec mini rosso" id="ric-elimina">🗑 Elimina</button></div>';
+    // RIFIN 96c: il toggle g/kg ridisegna SOLO le righe, niente refetch
+    for (const [modalita, id] of [["scritta", "ric-um-scritta"],
+                                  ["g", "ric-um-g"], ["kg", "ric-um-kg"]]) {
+      $(id).addEventListener("click", () => {
+        RICETTA_UM_VISUAL = modalita;
+        aggiornaToggleUmRicetta();
+        $("ric-righe").innerHTML = renderDosiRicetta(DETTAGLIO_RICETTA_DATI.righe);
+      });
+    }
+    aggiornaToggleUmRicetta();
     $("ric-modifica").addEventListener("click", () => apriFormRicetta(dati));
     // RIFIN 79: copia ricetta: stesso form, precompilato ma salvato come NUOVA
     $("ric-copia").addEventListener("click", () => apriFormRicetta(dati, true));
@@ -3035,13 +3220,21 @@ async function salvaRicetta() {
         famiglia_nuova: null,
         resa: unisciResa($("nr-resa-qta").value, $("nr-resa-um").value),
         procedimento: $("nr-procedimento").value.trim() || null,
-        righe: righe.map(r => ({
-          ingrediente_id: r.ingrediente_id, quantita: r.qta,
-          // RIFIN 51: come l'hai scritta ('500' + 'g'): il backend converte
-          // e la conserva, il laboratorio la ritrova nel libro ricette
-          um: r.umSel && r.umSel !== r.um ? r.umSel : null,
-          facoltativa: r.far || null,   // RIFIN 56: riga semilavorato facoltativo
-        })),
+        // RIFIN 96d: al backend va la DOSE COME L'HAI SCRITTA ('500'+'g').
+        // r.qta è GIÀ canonica (l'input della riga la converte mentre
+        // scrivi): spedendola com'era insieme alla u.m. scritta il server
+        // la riconvertiva UNA SECONDA volta e i 500 g diventavano mezzo
+        // grammo. La si riporta nella u.m. scelta prima di spedirla.
+        righe: righe.map(r => {
+          const f = r.umSel && r.umSel !== r.um
+            ? fattoreRiga(r.umSel, r.um, r.densita) : null;
+          return {
+            ingrediente_id: r.ingrediente_id,
+            quantita: f ? r.qta / f : r.qta,
+            um: f ? r.umSel : null,
+            facoltativa: r.far || null,   // RIFIN 56: riga semilavorato facoltativo
+          };
+        }),
       }),
     });
     const corpo = await risposta.json();
@@ -4533,7 +4726,10 @@ $("exp-arrivi").addEventListener("click", () => {
     "/api/esporta/arrivi?testo=" + encodeURIComponent($("cerca-arrivi").value.trim()) +
     "&fornitore_id=" + $("fil-fornitore").value +
     "&prodotto_id=" + $("fil-ingrediente").value +
-    "&finestra=" + $("fil-scadenza").value);
+    "&finestra=" + $("fil-scadenza").value +
+    // RIFIN 97c: l'Excel esporta la tabella col filtro data attivo
+    "&dal=" + encodeURIComponent($("fil-dal").value) +
+    "&al=" + encodeURIComponent($("fil-al").value));
 });
 $("exp-scadenze").addEventListener("click", () => {
   esportaExcel("/api/esporta/scadenze?finestra=" + $("scad-finestra").value);

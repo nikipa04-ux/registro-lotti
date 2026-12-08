@@ -10,24 +10,31 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from ..db import connessione
-from ..logic.arrivi import ErroreArrivo, registra_arrivo
+from ..logic.arrivi import ErroreArrivo, registra_arrivo, valida_date_arrivo
 
 router = APIRouter(prefix="/api/arrivi", tags=["arrivi"])
 
 
 @router.get("")
 def lista_arrivi(testo: str = "", fornitore_id: int = 0,
-                prodotto_id: int = 0, finestra: str = "all"):
+                prodotto_id: int = 0, finestra: str = "all",
+                dal: str = "", al: str = ""):
     """Filtri a cascata come nella demo (prototipo, vista Arrivi):
 
     - testo: cerca in prodotto, lotto, fornitore o marca (una sola casella)
     - fornitore_id / prodotto_id: 0 = tutti
     - finestra: 'all' | '3' | '7' | 'scad'
+    - dal / al: RIFIN 97c, intervallo sulla DATA DI ARRIVO (aaaa-mm-gg,
+      inclusi gli estremi; vuoto = nessun limite da quel lato)
     Il totale è CALCOLATO qui (nel DB solo prezzo e IVA); RIFIN 82: l'IVA è
     solo informativa, non entra in nessun calcolo.
     'giorni' e 'esaurito' pure: l'UI non decide niente, colora solo in base
     ai valori che il server riporta.
     """
+    try:
+        dal, al = valida_date_arrivo(dal, al)
+    except ErroreArrivo as e:
+        raise HTTPException(422, str(e))
     q = f"%{testo.lower()}%"
     sql = (
         "SELECT li.*, COALESCE(li.marca, p.marca) AS marca_effettiva, "
@@ -40,9 +47,12 @@ def lista_arrivi(testo: str = "", fornitore_id: int = 0,
         "OR LOWER(COALESCE(li.nota, '')) LIKE ?) "
         "AND (? = 0 OR li.fornitore_id = ?) "
         "AND (? = 0 OR li.prodotto_id = ?) "
+        "AND (? = '' OR li.data_arrivo >= ?) "
+        "AND (? = '' OR li.data_arrivo <= ?) "
         "ORDER BY li.data_arrivo DESC, li.id DESC"
     )
-    args = (testo, q, q, q, q, q, fornitore_id, fornitore_id, prodotto_id, prodotto_id)
+    args = (testo, q, q, q, q, q, fornitore_id, fornitore_id, prodotto_id,
+            prodotto_id, dal, dal, al, al)
     with connessione() as conn:
         righe = [dict(r) for r in conn.execute(sql, args).fetchall()]
     n_totale = len(righe)

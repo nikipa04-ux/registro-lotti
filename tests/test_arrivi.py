@@ -373,3 +373,33 @@ def test_modifica_con_totale_ricalcola_il_prezzo(conn):
     lotto = registra_arrivo(conn, arrivo(quantita=10, prezzo_unitario=2.0))
     riga = modifica_arrivo(conn, lotto["id"], arrivo(quantita=10, totale=30.0))
     assert riga["prezzo_unitario"] == pytest.approx(3.0)   # 30 / 10
+
+
+# ---- RIFIN 97c: ricerca degli arrivi PER DATA DI ARRIVO (dal/al) ----
+
+def test_valida_date_arrivo_vuote_o_valide():
+    from app.logic.arrivi import valida_date_arrivo
+    assert valida_date_arrivo("", "") == ("", "")
+    assert valida_date_arrivo(None, None) == ("", "")
+    assert valida_date_arrivo(" 2026-11-10 ", "2026-11-20") == \
+        ("2026-11-10", "2026-11-20")            # solo il dal, spazi via
+    assert valida_date_arrivo("2026-11-10", "") == ("2026-11-10", "")
+
+
+def test_valida_date_arrivo_formato_sbagliato_respinto():
+    import pytest
+    from app.logic.arrivi import valida_date_arrivo, ErroreArrivo
+    with pytest.raises(ErroreArrivo, match="aaaa-mm-gg"):
+        valida_date_arrivo("10/11/2026", "")
+    with pytest.raises(ErroreArrivo, match="aaaa-mm-gg"):
+        valida_date_arrivo("", "domani")
+
+
+def test_valida_date_arrivo_dal_dopo_al_respinto():
+    import pytest
+    from app.logic.arrivi import valida_date_arrivo, ErroreArrivo
+    with pytest.raises(ErroreArrivo, match="invertire"):
+        valida_date_arrivo("2026-11-21", "2026-11-20")
+    # stesso giorno: intervallo di UN giorno, legale (estremi inclusi)
+    assert valida_date_arrivo("2026-11-20", "2026-11-20") == \
+        ("2026-11-20", "2026-11-20")
