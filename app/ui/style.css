@@ -398,6 +398,18 @@ td.td-scad { white-space: nowrap; min-width: 140px; }
   position: sticky; top: 0; z-index: 1;
   background: var(--card); box-shadow: 0 1px 0 var(--line);
 }
+
+/* RIFIN 97d: anche la lista dei LOTTI REGISTRATI (Arrivi) NON allunga la
+   pagina: scrolla DENTRO la sua card con l'intestazione fissa (come le
+   ricette RIFIN 87 e il magazzino RIFIN 97). Così il dettaglio del lotto
+   cliccato apre SUBITO sotto la finestra visibile, e non serve scorrere
+   fino in fondo per leggerlo. */
+#tabella-arrivi { max-height: min(420px, 60vh); overflow: auto; }
+#tabella-arrivi table { margin: 0; }
+#tabella-arrivi thead th {
+  position: sticky; top: 0; z-index: 1;
+  background: var(--card); box-shadow: 0 1px 0 var(--line);
+}
 .chip-allergene { cursor: pointer; user-select: none; }
 .chip-allergene:hover { opacity: 0.8; }
 .anag-fam-riga { display: flex; align-items: center; gap: 8px;
